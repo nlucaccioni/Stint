@@ -343,8 +343,10 @@ void app.whenReady().then(() => {
   // A second copy is on its way out: it must not open the database, or it would
   // take the first copy's running timer for one left over from a crash.
   if (!isFirstInstance) return
-  // Windows uses this ID to group taskbar icons and show notifications.
-  app.setAppUserModelId('com.nlucaccioni.stint')
+  // Windows uses this ID to group taskbar icons and show notifications, and takes
+  // the taskbar icon from a Start menu shortcut with the same ID. Dev runs get their
+  // own ID so a shortcut to the dev Electron can't lend its icon to the installed app.
+  app.setAppUserModelId(app.isPackaged ? 'com.nlucaccioni.stint' : 'com.nlucaccioni.stint.dev')
 
   // Stint is dark-only for now: native menus, dialogs and scrollbars follow suit
   // even when the system is in light mode.
