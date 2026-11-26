@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ALL_TIME_RANGE } from '@stint/core'
 import { createApiHandlers, type ApiHandlers } from './api'
 import { openDatabase } from './db/connection'
 import { toResultAsync } from './result'
@@ -78,6 +79,11 @@ describe('exportCsv', () => {
   it('names multi-day exports with both dates', async () => {
     await api.exportCsv({ start: day.start, end: day.end + 6 * 24 * HOUR }, NY)
     expect(saved!.name).toBe('stint-2026-03-10-to-2026-03-16.csv')
+  })
+
+  it('exports All Time', async () => {
+    expect(await api.exportCsv(ALL_TIME_RANGE, NY)).toEqual({ saved: true, count: 1 })
+    expect(saved!.name).toBe('stint-all-time.csv')
   })
 
   it('reports a cancelled save dialog', async () => {

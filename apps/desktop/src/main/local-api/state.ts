@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Builds the Local API's `state` and `projects` messages from the database.
 // Totals are derived from sessions each time (never stored), using core's math.
-import { computeTotals, dayRange, effectiveRate, weekRange, type TimeRange } from '@stint/core'
+import {
+  ALL_TIME_RANGE,
+  computeTotals,
+  dayRange,
+  effectiveRate,
+  weekRange,
+  type TimeRange,
+} from '@stint/core'
 import type { Db } from '../db/connection'
 import { listClients } from '../db/clients'
 import { getPreferences } from '../db/preferences'
 import { listProjects } from '../db/projects'
 import { getRunningSession, listSessions, listUnbilledSessions } from '../db/sessions'
 import type { ProjectsMessage, StateMessage } from './protocol'
-
-const ALL_TIME: TimeRange = { start: 0, end: Number.MAX_SAFE_INTEGER }
 
 export function buildState(db: Db, now: number, zone: string): StateMessage {
   const prefs = getPreferences(db)
@@ -29,7 +34,7 @@ export function buildState(db: Db, now: number, zone: string): StateMessage {
     sessions: unbilledSessions,
     projects,
     clients,
-    range: ALL_TIME,
+    range: ALL_TIME_RANGE,
     now,
   })
 

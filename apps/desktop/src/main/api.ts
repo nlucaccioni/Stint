@@ -5,6 +5,7 @@
 // be tested directly against an in-memory database.
 import { z } from 'zod'
 import {
+  ALL_TIME_RANGE,
   ROUNDING_STEPS,
   addToBatch,
   assertBudgetHasRate,
@@ -238,6 +239,16 @@ const batchEdits = z.strictObject({
   billedAt: time.optional(),
   paidAt: time.nullable().optional(),
 })
+
+/** "stint-2026-03-10.csv", "stint-2026-03-01-to-2026-03-31.csv", or "stint-all-time.csv". */
+function exportFileName(range: { start: number; end: number }, zone: string): string {
+  if (range.start <= ALL_TIME_RANGE.start && range.end >= ALL_TIME_RANGE.end) {
+    return 'stint-all-time.csv'
+  }
+  const first = toLocalParts(range.start, zone).date
+  const last = toLocalParts(Math.min(range.end, ALL_TIME_RANGE.end) - 1, zone).date
+  return first === last ? `stint-${first}.csv` : `stint-${first}-to-${last}.csv`
+}
 
 function isTimeZone(zone: string): boolean {
   try {
@@ -572,9 +583,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
         zone,
         now: ctx().now,
       })
-      const first = toLocalParts(range.start, zone).date
-      const last = toLocalParts(range.end - 1, zone).date
-      const name = first === last ? `stint-${first}.csv` : `stint-${first}-to-${last}.csv`
+      const name = exportFileName(range, zone)
       // The BOM tells Excel the file is UTF-8, so names like "Café" and "€" show correctly.
       const path = await deps.saveFile(name, '\uFEFF' + csv)
       if (path === null) return { saved: false, count: 0 }

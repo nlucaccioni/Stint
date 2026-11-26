@@ -69,8 +69,11 @@ export type TimeSelection =
   /** Inclusive local dates, as in RangeSelection. */
   | { kind: 'custom'; from: string; to: string }
 
-/** Everything, for "All Time". */
-export const ALL_TIME_RANGE: TimeRange = { start: 0, end: Number.MAX_SAFE_INTEGER }
+/**
+ * Everything, for "All Time". The end is the latest moment a JavaScript Date can
+ * hold, so formatting it (e.g. for a file name) works like any other time.
+ */
+export const ALL_TIME_RANGE: TimeRange = { start: 0, end: 8_640_000_000_000_000 }
 
 export function periodRange(
   period: Period,
