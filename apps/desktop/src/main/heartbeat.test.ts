@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readHeartbeat, writeHeartbeat } from './heartbeat'
 
 let dir: string
@@ -23,5 +23,12 @@ describe('heartbeat', () => {
     expect(readHeartbeat(dir)).toBeNull()
     writeFileSync(join(dir, 'heartbeat.json'), '{"at":"soon"}')
     expect(readHeartbeat(dir)).toBeNull()
+  })
+
+  it("doesn't throw when the file can't be written", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(writeHeartbeat(join(dir, 'missing-folder'), 1)).toBe(false)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
   })
 })

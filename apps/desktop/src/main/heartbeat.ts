@@ -21,9 +21,20 @@ export function readHeartbeat(dir: string): number | null {
   }
 }
 
-export function writeHeartbeat(dir: string, at: number): void {
+/**
+ * Record that Stint is running now. Never throws: on Windows, antivirus or a
+ * backup tool can briefly lock the file, and a missed beat only means a timer
+ * cut short by a crash may end up to a minute early. Returns whether it worked.
+ */
+export function writeHeartbeat(dir: string, at: number): boolean {
   // Temp file then rename, so a crash mid-write can't leave a half-written file.
   const path = join(dir, FILE)
-  writeFileSync(`${path}.tmp`, JSON.stringify({ at }))
-  renameSync(`${path}.tmp`, path)
+  try {
+    writeFileSync(`${path}.tmp`, JSON.stringify({ at }))
+    renameSync(`${path}.tmp`, path)
+    return true
+  } catch (error) {
+    console.warn('[heartbeat] write failed; will try again next minute', error)
+    return false
+  }
 }
