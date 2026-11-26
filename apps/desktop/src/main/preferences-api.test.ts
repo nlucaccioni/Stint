@@ -48,6 +48,18 @@ describe('preferences', () => {
     })
   })
 
+  it('falls back to the default for a stored value that is unreadable or invalid', () => {
+    api.updatePreferences({ idleMinutes: 10 })
+    const put = db.prepare('UPDATE preferences SET value = ? WHERE id = ?')
+    db.prepare(
+      `INSERT INTO preferences (id, value, created_at, updated_at, device_id)
+       VALUES ('nudgeHours', '1', 0, 0, 'x'), ('weekStartsOn', '1', 0, 0, 'x')`,
+    ).run()
+    put.run('{not json', 'nudgeHours')
+    put.run('9', 'weekStartsOn')
+    expect(api.getPreferences()).toEqual({ ...defaultPreferences, idleMinutes: 10 })
+  })
+
   it('is part of the latest schema', () => {
     expect(schemaVersion(db)).toBe(migrations.length)
     expect(migrations.length).toBeGreaterThanOrEqual(2)
