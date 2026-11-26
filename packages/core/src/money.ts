@@ -26,7 +26,7 @@ export function toMoneyInput(cents: number, currency: string): string {
 
 /**
  * Parse what someone typed into a rate field into minor units.
- * "85", "85.5", "$1,250.00", "85,50" → cents. Empty → null. Anything else throws.
+ * "85", "85.5", "$1,250.00", "1.250,00 €", "85,50" → cents. Empty → null. Anything else throws.
  */
 export function parseMoney(text: string, currency: string): number | null {
   let s = text.replace(/[^\d.,-]/g, '')
@@ -35,7 +35,11 @@ export function parseMoney(text: string, currency: string): number | null {
     throw invalid(text)
   }
   if (s.includes('.') && s.includes(',')) {
-    s = s.replaceAll(',', '') // "1,250.00": commas are thousands separators
+    // Both: whichever comes last is the decimal point.
+    s =
+      s.lastIndexOf(',') > s.lastIndexOf('.')
+        ? s.replaceAll('.', '').replace(',', '.') // "1.250,00"
+        : s.replaceAll(',', '') // "1,250.00"
   } else if (/^\d+,\d{1,2}$/.test(s)) {
     s = s.replace(',', '.') // "85,50": decimal comma
   } else {
