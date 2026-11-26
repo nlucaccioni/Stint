@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Runs on every push to main and every pull request, on GitHub-hosted macOS and
-# Windows machines. Checks code quality and that the app still packages on both.
+# Windows machines. Checks code quality, and that the tests pass and the app still
+# packages on both.
 # Actions are pinned to exact commits (a tag can be moved to other code; a commit
 # can't). Dependabot (.github/dependabot.yml) proposes updates.
 name: CI
@@ -50,6 +51,9 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The unit tests again, on the platforms Stint ships for (file locking,
+      # paths and renames behave differently on Windows and macOS than on Linux).
+      - run: pnpm test
       # Build an unpacked app (no installer) to catch platform-specific packaging problems early.
       - run: pnpm --filter @stint/desktop build:unpacked --publish never
 
