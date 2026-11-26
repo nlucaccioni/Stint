@@ -38,7 +38,7 @@ namespace Stint.Keypad
         private const int MaxMessageBytes = 1024 * 1024;
         private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
 
-        private readonly Func<ConnectionInfo?> _findInfo;
+        private readonly Func<IReadOnlyList<ConnectionInfo>> _findInfo;
         private readonly string _host;
         private readonly Action<string> _log;
         private readonly Backoff _backoff = new();
@@ -53,9 +53,12 @@ namespace Stint.Keypad
         private long _stateReceivedAt;
         private Task? _loop;
 
-        /// <param name="findInfo">Reads the port and token (ConnectionInfo.Find in the plugin).</param>
+        /// <param name="findInfo">
+        /// Reads the ports and tokens of the Stints to try, in order (ConnectionInfo.FindAll
+        /// in the plugin: the installed app, then a development build).
+        /// </param>
         /// <param name="host">Tests use "localhost"; Stint itself listens on 127.0.0.1.</param>
-        public StintConnection(Func<ConnectionInfo?> findInfo, Action<string>? log = null, string host = "127.0.0.1")
+        public StintConnection(Func<IReadOnlyList<ConnectionInfo>> findInfo, Action<string>? log = null, string host = "127.0.0.1")
         {
             this._findInfo = findInfo;
             this._log = log ?? (_ => { });
@@ -124,14 +127,19 @@ namespace Stint.Keypad
             {
                 try
                 {
-                    var info = this._findInfo();
-                    if (info is { Enabled: true })
+                    var found = this._findInfo();
+                    var enabled = found.Where(info => info.Enabled).ToList();
+                    if (enabled.Count == 0)
                     {
-                        await this.ConnectOnceAsync(info, stop).ConfigureAwait(false);
+                        this.SetStatus(found.Count == 0 ? ConnectionStatus.Offline : ConnectionStatus.Disabled);
                     }
-                    else
+                    // Try each in order; the first that's running wins. `foreach` is like for...of.
+                    foreach (var info in enabled)
                     {
-                        this.SetStatus(info == null ? ConnectionStatus.Offline : ConnectionStatus.Disabled);
+                        if (await this.ConnectOnceAsync(info, stop).ConfigureAwait(false))
+                        {
+                            break;
+                        }
                     }
                 }
                 catch (Exception ex) when (!stop.IsCancellationRequested)
@@ -155,10 +163,14 @@ namespace Stint.Keypad
             this.SetStatus(ConnectionStatus.Offline);
         }
 
-        /// <summary>One connection, from connect until Stint (or the network) closes it.</summary>
-        private async Task ConnectOnceAsync(ConnectionInfo info, CancellationToken stop)
+        /// <summary>
+        /// One connection, from connect until Stint (or the network) closes it.
+        /// Returns false if it couldn't connect at all (that Stint isn't running).
+        /// </summary>
+        private async Task<bool> ConnectOnceAsync(ConnectionInfo info, CancellationToken stop)
         {
             using var socket = new ClientWebSocket();
+            var connected = false;
             try
             {
                 using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop))
@@ -166,6 +178,7 @@ namespace Stint.Keypad
                     timeout.CancelAfter(ConnectTimeout);
                     await socket.ConnectAsync(new Uri($"ws://{this._host}:{info.Port}/"), timeout.Token).ConfigureAwait(false);
                 }
+                connected = true;
                 this._socket = socket;
                 await this.SendAsync(Protocol.Hello(info.Token)).ConfigureAwait(false);
 
@@ -196,6 +209,7 @@ namespace Stint.Keypad
                 this._socket = null;
                 this._state = null; // No live state while disconnected; keys show offline.
             }
+            return connected;
         }
 
         /// <summary>

@@ -33,7 +33,7 @@ namespace Stint.Keypad.Tests
             this._listener.Start();
             _ = Task.Run(this.AcceptLoopAsync); // `_ =` runs it without awaiting.
             this._info = new ConnectionInfo(true, this._port, Token);
-            this._connection = new StintConnection(() => this._info, host: "localhost");
+            this._connection = new StintConnection(() => this._info is { } info ? [info] : [], host: "localhost");
             return Task.CompletedTask;
         }
 
@@ -77,6 +77,21 @@ namespace Stint.Keypad.Tests
             // Still connected, and the other listener heard both messages.
             Assert.Equal(ConnectionStatus.Connected, this._connection.Status);
             Assert.True(calls >= 2);
+        }
+
+        [Fact]
+        public async Task FallsBackToTheNextStintWhenTheFirstIsNotRunning()
+        {
+            var notRunning = new ConnectionInfo(true, FreePort(), Token); // nothing listens there
+            var running = new ConnectionInfo(true, this._port, Token);
+            this._connection.Dispose();
+            this._connection = new StintConnection(() => [notRunning, running], host: "localhost");
+            this._connection.Start();
+
+            var socket = this.NextConnection();
+            this.NextReceived(); // hello
+            await Send(socket, StateJson);
+            await WaitFor(() => this._connection.Status == ConnectionStatus.Connected);
         }
 
         [Fact]

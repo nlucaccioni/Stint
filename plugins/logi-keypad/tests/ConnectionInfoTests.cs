@@ -27,17 +27,17 @@ namespace Stint.Keypad.Tests
         {
             var stint = this.Folder("Stint");
             WriteFile(stint, """{"v":1,"enabled":true,"port":47823,"token":"abc"}""", DateTime.UtcNow);
-            Assert.Equal(new ConnectionInfo(true, 47823, "abc"), ConnectionInfo.Find([stint]));
+            Assert.Equal([new ConnectionInfo(true, 47823, "abc")], ConnectionInfo.FindAll([stint]));
         }
 
         [Fact]
-        public void UsesTheMostRecentlyWrittenFile()
+        public void ListsTheInstalledAppFirstEvenWhenDevRanLast()
         {
             var installed = this.Folder("Stint");
             var dev = this.Folder("Stint Dev");
             WriteFile(installed, """{"enabled":true,"port":47823,"token":"old"}""", DateTime.UtcNow.AddHours(-1));
             WriteFile(dev, """{"enabled":true,"port":47824,"token":"new"}""", DateTime.UtcNow);
-            Assert.Equal(47824, ConnectionInfo.Find([installed, dev])?.Port);
+            Assert.Equal([47823, 47824], ConnectionInfo.FindAll([installed, dev]).Select(i => i.Port));
         }
 
         [Fact]
@@ -45,13 +45,13 @@ namespace Stint.Keypad.Tests
         {
             var stint = this.Folder("Stint");
             WriteFile(stint, """{"enabled":false,"port":47823,"token":"abc"}""", DateTime.UtcNow);
-            Assert.False(ConnectionInfo.Find([stint])?.Enabled);
+            Assert.False(ConnectionInfo.FindAll([stint])[0].Enabled);
         }
 
         [Fact]
         public void ReturnsNullWhenThereIsNoFile()
         {
-            Assert.Null(ConnectionInfo.Find([this.Folder("Stint"), Path.Combine(this._root, "missing")]));
+            Assert.Empty(ConnectionInfo.FindAll([this.Folder("Stint"), Path.Combine(this._root, "missing")]));
         }
 
         [Theory]
@@ -63,7 +63,7 @@ namespace Stint.Keypad.Tests
         {
             var stint = this.Folder("Stint");
             WriteFile(stint, json, DateTime.UtcNow);
-            Assert.Null(ConnectionInfo.Find([stint]));
+            Assert.Empty(ConnectionInfo.FindAll([stint]));
         }
 
         [Fact]

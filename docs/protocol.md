@@ -17,7 +17,8 @@ its messages; the app (`apps/desktop/src/main/local-api/`) and the Keypad plugin
   | macOS   | `~/Library/Application Support/Stint/local-api.json` |
 
   Development builds use a `Stint Dev` folder instead of `Stint`. A client that
-  supports both should use whichever file was modified most recently.
+  supports both should try the installed app (`Stint`) first and fall back to
+  `Stint Dev` when the installed app isn't running.
 
   ```json
   { "v": 1, "enabled": true, "port": 47823, "token": "3f9c…" }

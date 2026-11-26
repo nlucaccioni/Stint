@@ -24,18 +24,19 @@ namespace Stint.Keypad
         }
 
         /// <summary>
-        /// Read local-api.json from whichever folder has the most recently written
-        /// one (that's the Stint that ran last). Null if there's none, or it's unreadable.
+        /// Read local-api.json from each folder that has a readable one, in the
+        /// folders' order (the installed app first), so the plugin tries the
+        /// installed Stint before a development build. Empty if there's none.
         /// </summary>
-        public static ConnectionInfo? Find(IEnumerable<string> folders)
+        public static IReadOnlyList<ConnectionInfo> FindAll(IEnumerable<string> folders)
         {
-            // LINQ (Select/Where/OrderByDescending) is like JS array methods (map/filter/sort).
-            var newest = folders
+            // LINQ (Select/Where/OfType) is like JS array methods (map/filter).
+            return folders
                 .Select(folder => Path.Combine(folder, FileName))
                 .Where(File.Exists)
-                .OrderByDescending(File.GetLastWriteTimeUtc)
-                .FirstOrDefault();
-            return newest == null ? null : Read(newest);
+                .Select(Read)
+                .OfType<ConnectionInfo>() // drops the nulls (unreadable files)
+                .ToList();
         }
 
         public static ConnectionInfo? Read(string path)

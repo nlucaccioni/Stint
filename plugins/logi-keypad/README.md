@@ -57,7 +57,7 @@ Run Stint's development build (`pnpm dev` at the repo root) to have something to
 
 ### How it works
 
-- `src/Connection/` talks to Stint. It reads the port and token from `local-api.json` in Stint's data folder (the most recently written of `Stint` and `Stint Dev`), connects, and keeps the latest state and project list, reconnecting with backoff. Messages are defined in [docs/protocol.md](../../docs/protocol.md). No Logitech code, so it's unit-tested.
+- `src/Connection/` talks to Stint. It reads the port and token from `local-api.json` in Stint's data folder (the installed `Stint` first, then `Stint Dev` if the installed app isn't running), connects, and keeps the latest state and project list, reconnecting with backoff. Messages are defined in [docs/protocol.md](../../docs/protocol.md). No Logitech code, so it's unit-tested.
 - `src/Actions/` has one class per key. `src/Display/` draws them: `KeyArt.cs` holds every color and size, `TextLayout.cs` wraps text (tested), `Format.cs` formats times and money (tested).
 - The plugin saves the last project list to its data folder, so project keys keep their projects while Stint isn't running.
 

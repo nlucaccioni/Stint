@@ -55,7 +55,7 @@ namespace Loupedeck.StintPlugin
             PluginResources.Init(this.Assembly);
 
             var folders = ConnectionInfo.DefaultFolders();
-            this.Stint = new StintConnection(() => ConnectionInfo.Find(folders), PluginLog.Info);
+            this.Stint = new StintConnection(() => ConnectionInfo.FindAll(folders), PluginLog.Info);
 
             // Logi Options+ checks each project key's saved project when the plugin
             // loads, before Stint has connected. Without the last known project list
