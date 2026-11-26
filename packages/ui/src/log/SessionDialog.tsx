@@ -3,6 +3,8 @@
 // billable. Also split and delete. Warns (but allows) overlapping time.
 import { useEffect, useState, type FormEvent } from 'react'
 import {
+  changedTimes,
+  dayRange,
   formatClock,
   fromLocalParts,
   localSpan,
@@ -140,6 +142,15 @@ function EditableSession(props: SessionDialogProps) {
   const [date, setDate] = useState(start?.date ?? props.defaultDate)
   const [startTime, setStartTime] = useState(start?.time ?? '09:00')
   const [endTime, setEndTime] = useState(end?.time ?? '10:00')
+  // A session ending more than a day after its start date (a timer left on over a
+  // weekend) gets its own end date; otherwise the end is on the start date or, if
+  // earlier than the start, the next day.
+  const [multiDay] = useState(() => {
+    if (!session || !start || !end) return false
+    const nextDay = toLocalParts(dayRange(session.startedAt, zone).end, zone).date
+    return end.date !== start.date && end.date !== nextDay
+  })
+  const [endDate, setEndDate] = useState(end?.date ?? props.defaultDate)
   const [note, setNote] = useState(session?.note ?? '')
   const [billable, setBillable] = useState(
     session?.billable ?? projects.find((p) => p.id === projectId)?.billableByDefault ?? true,
@@ -151,10 +162,16 @@ function EditableSession(props: SessionDialogProps) {
   // The span as typed. A running session has no end yet.
   const span = running
     ? { startedAt: fromLocalParts(date, startTime, zone), endedAt: null }
-    : localSpan(date, startTime, endTime, zone)
+    : multiDay
+      ? {
+          startedAt: fromLocalParts(date, startTime, zone),
+          endedAt: fromLocalParts(endDate, endTime, zone),
+        }
+      : localSpan(date, startTime, endTime, zone)
   const valid = !Number.isNaN(span.startedAt) && !Number.isNaN(span.endedAt ?? 0)
   const overnight =
     !running &&
+    !multiDay &&
     valid &&
     toLocalParts(span.endedAt!, zone).date !== toLocalParts(span.startedAt, zone).date
 
@@ -194,10 +211,11 @@ function EditableSession(props: SessionDialogProps) {
     void run(async () => {
       if (!valid) throw new Error('Enter a valid date and times.')
       if (session) {
+        // Times are shown to the minute; only send the ones that were changed, so
+        // an untouched time keeps its seconds.
         await props.onUpdate(session.id, {
           projectId,
-          startedAt: span.startedAt,
-          ...(running ? {} : { endedAt: span.endedAt! }),
+          ...changedTimes(session, span, zone),
           note,
           billable,
         })
@@ -247,6 +265,15 @@ function EditableSession(props: SessionDialogProps) {
           <Field label="End">
             {running ? (
               <input value="Running" disabled />
+            ) : multiDay ? (
+              <DateTimeInput
+                value={`${endDate}T${endTime}`}
+                onChange={onTime((v) => {
+                  const [d = '', t = ''] = v.split('T')
+                  setEndDate(d)
+                  setEndTime(t)
+                })}
+              />
             ) : (
               <TimeInput value={endTime} onChange={onTime(setEndTime)} required />
             )}

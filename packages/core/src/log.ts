@@ -72,3 +72,30 @@ export function localSpan(
   }
   return { startedAt, endedAt }
 }
+
+/**
+ * The time edits to save from an edit form, which shows times to the minute. A
+ * time the user left as it was is not sent, so its seconds (and its exact moment
+ * in an hour that repeats when clocks go back) are kept.
+ */
+export function changedTimes(
+  original: Pick<Session, 'startedAt' | 'endedAt'>,
+  typed: { startedAt: number; endedAt: number | null },
+  zone: string,
+): { startedAt?: number; endedAt?: number } {
+  const same = (a: number, b: number) => {
+    const x = toLocalParts(a, zone)
+    const y = toLocalParts(b, zone)
+    return x.date === y.date && x.time === y.time
+  }
+  const out: { startedAt?: number; endedAt?: number } = {}
+  if (!same(original.startedAt, typed.startedAt)) out.startedAt = typed.startedAt
+  if (
+    original.endedAt !== null &&
+    typed.endedAt !== null &&
+    !same(original.endedAt, typed.endedAt)
+  ) {
+    out.endedAt = typed.endedAt
+  }
+  return out
+}

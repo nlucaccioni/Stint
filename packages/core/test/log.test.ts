@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { fromLocalParts, groupByDay, localSpan, toLocalParts } from '../src/log'
+import { changedTimes, fromLocalParts, groupByDay, localSpan, toLocalParts } from '../src/log'
 import { HOUR, at, session } from './fixtures'
 
 const NY = 'America/New_York'
@@ -68,5 +68,39 @@ describe('localSpan', () => {
     // Overnight Mar 7→8 2026: clocks skip 2am, so 22:00→06:00 is 7 hours, not 8
     const { startedAt, endedAt } = localSpan('2026-03-07', '22:00', '06:00', NY)
     expect((endedAt - startedAt) / HOUR).toBe(7)
+  })
+})
+
+describe('changedTimes', () => {
+  // 09:00:37–10:15:52 in New York (13:00:37Z–14:15:52Z)
+  const original = {
+    startedAt: at(2026, 3, 10, 13) + 37_000,
+    endedAt: at(2026, 3, 10, 14) + 952_000,
+  }
+  const typed = (start: string, end: string, date = '2026-03-10') => localSpan(date, start, end, NY)
+
+  it('sends nothing when the times shown were left as they were', () => {
+    expect(changedTimes(original, typed('09:00', '10:15'), NY)).toEqual({})
+  })
+
+  it('sends only the time that changed', () => {
+    expect(changedTimes(original, typed('09:00', '10:30'), NY)).toEqual({
+      endedAt: fromLocalParts('2026-03-10', '10:30', NY),
+    })
+    expect(changedTimes(original, typed('08:45', '10:15'), NY)).toEqual({
+      startedAt: fromLocalParts('2026-03-10', '08:45', NY),
+    })
+  })
+
+  it('never sends an end for a running session', () => {
+    const running = { startedAt: original.startedAt, endedAt: null }
+    expect(changedTimes(running, { startedAt: original.startedAt, endedAt: null }, NY)).toEqual({})
+  })
+
+  it('keeps a session longer than a day when its end is left alone', () => {
+    const long = { startedAt: at(2026, 3, 6, 22), endedAt: at(2026, 3, 9, 13) } // Fri 6pm–Mon 9am
+    const end = toLocalParts(long.endedAt, NY)
+    const sameEnd = fromLocalParts(end.date, end.time, NY)
+    expect(changedTimes(long, { startedAt: long.startedAt, endedAt: sameEnd }, NY)).toEqual({})
   })
 })
