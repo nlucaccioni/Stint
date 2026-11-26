@@ -60,6 +60,19 @@ describe('sessionsToCsv', () => {
     expect(rows[1]).toContain(',late,')
   })
 
+  it('gives End a date when the session runs past midnight', () => {
+    const row = lines(
+      sessionsToCsv({
+        ...base,
+        // 10pm to 1:30am New York time
+        sessions: [session({ startedAt: at(2026, 3, 11, 2), endedAt: at(2026, 3, 11, 5, 30) })],
+      }),
+    )[1]
+    expect(row).toBe(
+      '2026-03-10,22:00:00,2026-03-11 01:30:00,3:30:00,3.50,"Acme, Inc.",Website,,yes,unbilled,',
+    )
+  })
+
   it('leaves End blank for a running session and counts to now', () => {
     const row = lines(
       sessionsToCsv({

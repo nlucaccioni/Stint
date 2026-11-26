@@ -47,7 +47,7 @@ export function sessionsToCsv(input: CsvInput): string {
       return [
         format(s.startedAt, 'yyyy-MM-dd', opts),
         format(s.startedAt, 'HH:mm:ss', opts),
-        s.endedAt === null ? '' : format(s.endedAt, 'HH:mm:ss', opts),
+        endCell(s, opts),
         formatClock(ms),
         formatDecimalHours(ms),
         text(client?.name ?? ''),
@@ -60,6 +60,16 @@ export function sessionsToCsv(input: CsvInput): string {
     })
 
   return [HEADER, ...rows].map((row) => row.map(quote).join(',')).join('\r\n') + '\r\n'
+}
+
+/**
+ * The End column: a time, or a date and time when the session ends on a later
+ * day than it started (past midnight), so the row can't be misread.
+ */
+function endCell(s: Session, opts: { in: ReturnType<typeof tz> }): string {
+  if (s.endedAt === null) return ''
+  const sameDay = format(s.endedAt, 'yyyy-MM-dd', opts) === format(s.startedAt, 'yyyy-MM-dd', opts)
+  return format(s.endedAt, sameDay ? 'HH:mm:ss' : 'yyyy-MM-dd HH:mm:ss', opts)
 }
 
 /**
