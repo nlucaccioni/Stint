@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { clientPatch, newClient, newProject, projectPatch } from '../src/catalog'
-import { ctx } from './fixtures'
+import { clientPatch, currencyChange, newClient, newProject, projectPatch } from '../src/catalog'
+import { ctx, project, session } from './fixtures'
 
 const now = 1_000
 
@@ -104,5 +104,48 @@ describe('projects', () => {
       updatedAt: now,
       deviceId: 'dev-A',
     })
+  })
+})
+
+describe('currencyChange', () => {
+  const acme = { name: 'Acme', currency: 'USD' }
+  const projects = [
+    project({ id: 'p1', hourlyRateCents: 8_550 }),
+    project({ id: 'p2', hourlyRateCents: null, budgetCents: 500_000 }),
+    project({ id: 'p3' }),
+  ]
+
+  it('is refused while the client has billed time', () => {
+    const billed = [session({ projectId: 'p1', billingBatchId: 'b1', billedRateCents: 8_550 })]
+    expect(code(() => currencyChange(acme, 'EUR', projects, billed, ctx(now)))).toBe(
+      'has-billed-time',
+    )
+  })
+
+  it('ignores billed time on other clients and deleted sessions', () => {
+    const sessions = [
+      session({ projectId: 'other', billingBatchId: 'b1' }),
+      session({ projectId: 'p1', billingBatchId: 'b2', deletedAt: 1 }),
+    ]
+    expect(currencyChange(acme, 'EUR', projects, sessions, ctx(now))).toEqual([])
+  })
+
+  it('changes nothing between currencies with the same minor units', () => {
+    expect(currencyChange(acme, 'EUR', projects, [], ctx(now))).toEqual([])
+  })
+
+  it('keeps project rates and budgets as typed when the minor units differ', () => {
+    expect(currencyChange(acme, 'JPY', projects, [], ctx(now))).toEqual([
+      { id: 'p1', patch: { hourlyRateCents: 86, updatedAt: now, deviceId: 'dev-A' } },
+      { id: 'p2', patch: { budgetCents: 5_000, updatedAt: now, deviceId: 'dev-A' } },
+    ])
+    const yen = { name: 'Acme', currency: 'JPY' }
+    expect(
+      currencyChange(yen, 'USD', [project({ id: 'p', hourlyRateCents: 9_000 })], [], ctx(now)),
+    ).toEqual([{ id: 'p', patch: { hourlyRateCents: 900_000, updatedAt: now, deviceId: 'dev-A' } }])
+  })
+
+  it('rejects an unknown currency', () => {
+    expect(code(() => currencyChange(acme, 'XXQ', projects, [], ctx(now)))).toBe('invalid-currency')
   })
 })

@@ -17,6 +17,7 @@ import {
   unlockSession,
   clientPatch,
   createManualSession,
+  currencyChange,
   deleteProjectSessions,
   projectSessionsToConvert,
   deleteSession,
@@ -405,8 +406,28 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
 
     updateClient: (...args) => {
       const [clientId, edits] = z.tuple([id, clientEdits]).parse(args)
-      existingClient(clientId)
-      updateClient(db, clientId, clientPatch(edits, ctx()))
+      const client = existingClient(clientId)
+      transaction(db, () => {
+        if (edits.currency !== undefined) {
+          // Refused while the client has billed time; otherwise its projects'
+          // rates and money budgets are carried over to the new currency.
+          const projects = listProjects(db).filter((p) => p.clientId === clientId)
+          const sessions = listProjectSessions(
+            db,
+            projects.map((p) => p.id),
+          )
+          for (const { id: projectId, patch } of currencyChange(
+            client,
+            edits.currency,
+            projects,
+            sessions,
+            ctx(),
+          )) {
+            updateProject(db, projectId, patch)
+          }
+        }
+        updateClient(db, clientId, clientPatch(edits, ctx()))
+      })
       deps.onCatalogChanged?.()
       return existingClient(clientId)
     },

@@ -6,8 +6,9 @@ import { newId as defaultNewId } from './ids'
 import { keyBetween } from './order'
 import type { ChangeContext } from './changes'
 import { StintError } from './errors'
-import { isSupportedCurrency } from './money'
-import type { Client, Project } from './types'
+import { isLocked } from './billing'
+import { currencyDigits, isSupportedCurrency } from './money'
+import type { Client, Project, Session } from './types'
 
 export interface ClientInput {
   name: string
@@ -86,6 +87,50 @@ export function projectPatch(edits: ProjectEdits, ctx: ChangeContext): Partial<P
   if (edits.archived !== undefined) patch.archived = edits.archived
   if (edits.budget !== undefined) Object.assign(patch, budgetFields(edits.budget))
   return patch
+}
+
+/**
+ * Changing a client's currency. Billed time blocks it: batches and billed rates
+ * don't record a currency of their own, so past invoices would change with it.
+ * Otherwise its projects' rates and money budgets keep the amounts as typed
+ * ("85.50" stays 85.50), converted to the new currency's minor units where they
+ * differ (USD has cents, JPY doesn't). Returns the project patches to save.
+ */
+export function currencyChange(
+  client: Pick<Client, 'name' | 'currency'>,
+  currency: string,
+  projects: readonly Project[],
+  sessions: readonly Session[],
+  ctx: ChangeContext,
+): { id: string; patch: Partial<Project> }[] {
+  const to = validCurrency(currency)
+  if (to === client.currency) return []
+  const own = new Set(projects.map((p) => p.id))
+  if (sessions.some((s) => own.has(s.projectId) && s.deletedAt === null && isLocked(s))) {
+    throw new StintError(
+      'has-billed-time',
+      `${client.name} has billed time in ${client.currency}, so its currency can't change: ` +
+        `past invoices would change too. Add a new client for ${to} instead.`,
+    )
+  }
+  const scale = 10 ** (currencyDigits(to) - currencyDigits(client.currency))
+  if (scale === 1) return []
+  return projects
+    .filter((p) => p.hourlyRateCents !== null || p.budgetCents !== null)
+    .map((p) => ({
+      id: p.id,
+      patch: {
+        ...(p.hourlyRateCents !== null
+          ? { hourlyRateCents: Math.round(p.hourlyRateCents * scale) }
+          : {}),
+        // A budget must stay above zero.
+        ...(p.budgetCents !== null
+          ? { budgetCents: Math.max(1, Math.round(p.budgetCents * scale)) }
+          : {}),
+        updatedAt: ctx.now,
+        deviceId: ctx.deviceId,
+      },
+    }))
 }
 
 function syncFields(ctx: ChangeContext) {

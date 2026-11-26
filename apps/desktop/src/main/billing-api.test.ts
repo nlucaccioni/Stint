@@ -193,3 +193,21 @@ describe('after billing', () => {
     ])
   })
 })
+
+describe("changing a billed client's currency", () => {
+  it('is refused, and changes nothing', () => {
+    bill()
+    expect(toResult(() => api.updateClient(client.id, { currency: 'EUR' }))).toMatchObject({
+      ok: false,
+      error: { code: 'has-billed-time' },
+    })
+    expect(api.listClients()[0]!.currency).toBe('USD')
+  })
+
+  it('is allowed once nothing is billed, carrying project rates over as typed', () => {
+    api.updateProject(project.id, { hourlyRateCents: 8_550 })
+    api.updateClient(client.id, { currency: 'JPY', hourlyRateCents: 10_000 })
+    expect(api.listClients()[0]).toMatchObject({ currency: 'JPY', hourlyRateCents: 10_000 })
+    expect(api.listProjects()[0]!.hourlyRateCents).toBe(86) // 85.50 → ¥86
+  })
+})
