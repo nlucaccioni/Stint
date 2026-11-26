@@ -229,6 +229,19 @@ describe('budgetUsage', () => {
     expect(usage).toMatchObject({ used: 31_500, fraction: 0.315 })
   })
 
+  it('counts nothing for time billed with no rate', () => {
+    const p = project({
+      ...budgetFields({ unit: 'cents', amount: 100_000, period: 'total', resetDay: 1 }),
+      hourlyRateCents: 15_000,
+    })
+    const usage = budgetUsage({
+      ...base,
+      project: p,
+      sessions: [session({ id: '1', billingBatchId: 'b1', billedRateCents: null })],
+    })
+    expect(usage).toMatchObject({ used: 0, fraction: 0 })
+  })
+
   it('has no usage for a money budget once the rate is gone', () => {
     const p = project(
       budgetFields({ unit: 'cents', amount: 100_000, period: 'total', resetDay: 1 }),

@@ -5,6 +5,7 @@
 import { addMonths, setDate, startOfMonth } from 'date-fns'
 import { tz } from '@date-fns/tz'
 import { StintError } from './errors'
+import { isLocked } from './billing'
 import { effectiveRate, exactAmountCents } from './rates'
 import { clippedDuration, weekRange, type WeekStartDay } from './time'
 import type { BudgetPeriod, Client, Project, Session, TimeRange } from './types'
@@ -153,8 +154,9 @@ export function budgetUsage(input: BudgetUsageInput): BudgetUsage | null {
     if (s.projectId !== project.id || !s.billable || s.deletedAt !== null) continue
     const duration = clippedDuration(s, range ?? ALL_TIME, now)
     ms += duration
-    // Billed sessions keep the rate they were invoiced at.
-    if (rate) cents += exactAmountCents(duration, s.billedRateCents ?? rate.cents)
+    // Billed sessions keep the rate they were invoiced at (time billed with no rate adds nothing).
+    const sessionRate = isLocked(s) ? s.billedRateCents : rate?.cents
+    if (sessionRate != null) cents += exactAmountCents(duration, sessionRate)
   }
   const used = budget.unit === 'minutes' ? ms / 60_000 : Math.round(cents)
   return { budget, range, used, fraction: used / budget.amount }

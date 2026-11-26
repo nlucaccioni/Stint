@@ -136,8 +136,13 @@ export function billingLines(
   for (const s of sessions) {
     const duration = sessionDuration(s, now)
     const project = projectById.get(s.projectId)
-    const rate =
-      s.billedRateCents ?? (project ? (effectiveRate(project, client)?.cents ?? null) : null)
+    // A billed session keeps the rate it was billed at, even none: adding a rate
+    // later never changes an invoice already sent.
+    const rate = isLocked(s)
+      ? s.billedRateCents
+      : project
+        ? (effectiveRate(project, client)?.cents ?? null)
+        : null
     const lineKey = `${s.projectId}|${rate}`
     let line = lines.get(lineKey)
     if (!line) {

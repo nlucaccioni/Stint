@@ -132,6 +132,18 @@ describe('computeTotals', () => {
     expect(t.amounts).toEqual([])
   })
 
+  it('leaves time billed with no rate unpriced, even once a rate is set', () => {
+    const t = computeTotals({
+      sessions: [session({ projectId: 'site', billingBatchId: 'b1', billedRateCents: null })],
+      projects,
+      clients, // acme has a rate now
+      range: { start: 0, end: now },
+      now,
+    })
+    expect(t.billableMs).toBe(HOUR)
+    expect(t.amounts).toEqual([])
+  })
+
   it('skips sessions whose project is unknown', () => {
     const t = computeTotals({
       sessions: [session({ projectId: 'nope' })],

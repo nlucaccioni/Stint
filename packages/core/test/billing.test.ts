@@ -136,12 +136,22 @@ describe('billingSummary', () => {
     const mixed = [
       s('p1a', 2, 0, { endedAt: at(2026, 3, 2, 9, 7) }),
       s('p2a', 2, 0, { projectId: 'p2', endedAt: at(2026, 3, 2, 9, 7) }),
-      s('old', 3, 0, { endedAt: at(2026, 3, 3, 9, 7), billedRateCents: 5_000 }),
+      s('old', 3, 0, {
+        endedAt: at(2026, 3, 3, 9, 7),
+        billingBatchId: 'B',
+        billedRateCents: 5_000,
+      }),
     ]
     const sum = billingSummary(mixed, projects, acme, up15('project'), now, zone)
     expect(sum.billedMs).toBe(45 * MIN)
     // 15 min each at $100, $150 and $50 an hour.
     expect(sum.amount).toEqual({ currency: 'USD', cents: 2_500 + 3_750 + 1_250 })
+  })
+
+  it('keeps time billed with no rate unpriced after a rate is added', () => {
+    const billedWithoutRate = s('a', 2, 1, { billingBatchId: 'B', billedRateCents: null })
+    // The client has a rate now, but didn't when the session was billed.
+    expect(billingSummary([billedWithoutRate], projects, acme, off, now, zone).amount).toBeNull()
   })
 
   it('has no amount when nothing has a rate', () => {
@@ -158,7 +168,11 @@ describe('billingLines', () => {
       s('w1', 2, 0, { endedAt: at(2026, 3, 2, 9, 50) }),
       s('app', 3, 0, { projectId: 'p2', endedAt: at(2026, 3, 3, 9, 7) }),
       s('w2', 4, 0, { endedAt: at(2026, 3, 4, 9, 50) }),
-      s('old', 5, 0, { endedAt: at(2026, 3, 5, 9, 7), billedRateCents: 5_000 }),
+      s('old', 5, 0, {
+        endedAt: at(2026, 3, 5, 9, 7),
+        billingBatchId: 'B',
+        billedRateCents: 5_000,
+      }),
     ]
     const lines = billingLines(
       mixed,

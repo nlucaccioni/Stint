@@ -2,6 +2,7 @@
 // Totals are always computed from sessions (SPEC.md §6 "Totals & reporting").
 // Sessions crossing the range edges only count the part inside the range, and a
 // running session counts up to `now`.
+import { isLocked } from './billing'
 import { effectiveRate, exactAmountCents } from './rates'
 import { clippedDuration, daysInRange } from './time'
 import type { Client, Money, Project, Session, TimeRange } from './types'
@@ -81,11 +82,12 @@ export function computeTotals(input: TotalsInput): Totals {
     const ms = clippedDuration(session, input.range, input.now)
     if (ms === 0) continue
 
-    // Billed sessions keep the rate they were billed at, so old invoices never change.
-    const rate =
-      session.billedRateCents !== null
-        ? { currency: client.currency, cents: session.billedRateCents }
-        : effectiveRate(project, client)
+    // Billed sessions keep the rate they were billed at (or none), so old invoices never change.
+    const rate = isLocked(session)
+      ? session.billedRateCents === null
+        ? null
+        : { currency: client.currency, cents: session.billedRateCents }
+      : effectiveRate(project, client)
     all.add(ms, session.billable, rate)
     getOrCreate(byClient, client.id).add(ms, session.billable, rate)
     getOrCreate(byProject, project.id).add(ms, session.billable, rate)
