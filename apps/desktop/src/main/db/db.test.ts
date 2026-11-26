@@ -101,6 +101,19 @@ describe('migrations', () => {
   })
 })
 
+describe('transaction', () => {
+  it('keeps the original error when SQLite has already rolled back', () => {
+    const fail = () =>
+      transaction(db, () => {
+        db.exec('ROLLBACK')
+        throw new Error('the real problem')
+      })
+    expect(fail).toThrow('the real problem')
+    // And the connection is usable afterwards.
+    expect(transaction(db, () => 1)).toBe(1)
+  })
+})
+
 describe('clients and projects', () => {
   it('round-trips records, including booleans and nulls', () => {
     insertClient(db, acme)
