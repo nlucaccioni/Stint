@@ -349,6 +349,7 @@ void app.whenReady().then(() => {
 
   // Stint never needs camera, mic, location, etc.
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => callback(false))
+  session.defaultSession.setPermissionCheckHandler(() => false)
 
   try {
     const dataDir = app.getPath('userData')
