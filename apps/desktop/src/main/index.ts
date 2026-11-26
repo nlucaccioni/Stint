@@ -39,6 +39,7 @@ import { HotkeyService } from './hotkeys'
 import { createTray, type TrayHandle } from './tray'
 import type { TrayCommand, TrayModel } from './tray-menu'
 import { IdleWatcher } from './idle'
+import { appUserModelId } from './app-id'
 import { LocalApiController } from './local-api/controller'
 import { buildProjects, buildState } from './local-api/state'
 import { registerIpc } from './ipc'
@@ -53,13 +54,8 @@ import { createSecureWindow, loadRenderer } from './windows'
 // macOS: ~/Library/Application Support/Stint   Windows: %APPDATA%\Stint
 // A dev run can use another folder (STINT_DEV_DATA="Stint Demo", for the README
 // screenshots); its single-instance lock is separate, so it runs beside the usual one.
-app.setPath(
-  'userData',
-  join(
-    app.getPath('appData'),
-    app.isPackaged ? 'Stint' : (process.env.STINT_DEV_DATA ?? 'Stint Dev'),
-  ),
-)
+const devDataFolder = process.env.STINT_DEV_DATA ?? 'Stint Dev'
+app.setPath('userData', join(app.getPath('appData'), app.isPackaged ? 'Stint' : devDataFolder))
 
 // Two copies of Stint writing to one database would conflict, so only allow one.
 // A second launch just focuses the existing window.
@@ -343,10 +339,8 @@ void app.whenReady().then(() => {
   // A second copy is on its way out: it must not open the database, or it would
   // take the first copy's running timer for one left over from a crash.
   if (!isFirstInstance) return
-  // Windows uses this ID to group taskbar icons and show notifications, and takes
-  // the taskbar icon from a Start menu shortcut with the same ID. Dev runs get their
-  // own ID so a shortcut to the dev Electron can't lend its icon to the installed app.
-  app.setAppUserModelId(app.isPackaged ? 'com.nlucaccioni.stint' : 'com.nlucaccioni.stint.dev')
+  // Windows groups taskbar buttons and notifications by this ID (see app-id.ts).
+  app.setAppUserModelId(appUserModelId(app.isPackaged, devDataFolder))
 
   // Stint is dark-only for now: native menus, dialogs and scrollbars follow suit
   // even when the system is in light mode.

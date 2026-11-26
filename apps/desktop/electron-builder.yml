@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # electron-builder packages the built app (out/) into installers.
 # Release builds run in GitHub Actions (.github/workflows/release.yml).
+# Also the Windows app ID; src/main/app-id.ts must match (its test checks).
 appId: com.nlucaccioni.stint
 productName: Stint
 copyright: Copyright © nlucaccioni. Licensed under GPL-3.0-or-later.
