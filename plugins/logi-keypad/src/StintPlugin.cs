@@ -110,9 +110,13 @@ namespace Loupedeck.StintPlugin
             this._savedProjects = projects;
             try
             {
-                File.WriteAllText(this._projectsFile, Protocol.SerializeProjects(projects));
+                // Temp file, then move it over the old one: a crash mid-write can't
+                // leave a half-written list.
+                var temp = this._projectsFile + ".tmp";
+                File.WriteAllText(temp, Protocol.SerializeProjects(projects));
+                File.Move(temp, this._projectsFile, overwrite: true);
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 PluginLog.Warning(ex, "Couldn't save the project list");
             }
@@ -122,8 +126,25 @@ namespace Loupedeck.StintPlugin
         public override void Load()
         {
             this.Stint.Start();
-            this._ticker = new Timer(_ => this.Tick?.Invoke(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            this._ticker = new Timer(_ => this.RaiseTick(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
             PluginLog.Info("Stint plugin loaded");
+        }
+
+        // An exception escaping a Timer callback would end the whole plugin
+        // process, so each key's redraw is guarded on its own.
+        private void RaiseTick()
+        {
+            foreach (var listener in this.Tick?.GetInvocationList() ?? Array.Empty<Delegate>())
+            {
+                try
+                {
+                    ((Action)listener)();
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Warning(ex, "A key failed to redraw");
+                }
+            }
         }
 
         // Called before the service unloads the plugin (quitting, updating, or a dev rebuild).

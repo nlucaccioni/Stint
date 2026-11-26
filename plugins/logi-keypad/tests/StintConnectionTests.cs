@@ -61,6 +61,25 @@ namespace Stint.Keypad.Tests
         }
 
         [Fact]
+        public async Task AKeyThatThrowsDoesNotBreakTheConnection()
+        {
+            var calls = 0;
+            this._connection.Changed += () => throw new InvalidOperationException("broken key");
+            this._connection.Changed += () => Interlocked.Increment(ref calls);
+            this._connection.Start();
+            var socket = this.NextConnection();
+            this.NextReceived(); // hello
+
+            await Send(socket, StateJson);
+            await Send(socket, ProjectsJson);
+            await WaitFor(() => this._connection.Projects.Count == 1);
+
+            // Still connected, and the other listener heard both messages.
+            Assert.Equal(ConnectionStatus.Connected, this._connection.Status);
+            Assert.True(calls >= 2);
+        }
+
+        [Fact]
         public async Task SendsCommands()
         {
             this._connection.Start();

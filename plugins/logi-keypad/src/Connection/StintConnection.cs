@@ -122,14 +122,25 @@ namespace Stint.Keypad
         {
             while (!stop.IsCancellationRequested)
             {
-                var info = this._findInfo();
-                if (info is { Enabled: true })
+                try
                 {
-                    await this.ConnectOnceAsync(info, stop).ConfigureAwait(false);
+                    var info = this._findInfo();
+                    if (info is { Enabled: true })
+                    {
+                        await this.ConnectOnceAsync(info, stop).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        this.SetStatus(info == null ? ConnectionStatus.Offline : ConnectionStatus.Disabled);
+                    }
                 }
-                else
+                catch (Exception ex) when (!stop.IsCancellationRequested)
                 {
-                    this.SetStatus(info == null ? ConnectionStatus.Offline : ConnectionStatus.Disabled);
+                    // Anything unexpected (a bug, a strange message): log it and try
+                    // again. Without this, the exception would end this loop and the
+                    // plugin would never reconnect until it was reloaded.
+                    this._log($"Connection error: {ex}");
+                    this.Disconnected(ConnectionStatus.Offline);
                 }
 
                 try
@@ -211,12 +222,12 @@ namespace Stint.Keypad
                     this._log("Connected to Stint");
                     this.SetStatus(ConnectionStatus.Connected, raise: false);
                 }
-                this.Changed?.Invoke();
+                this.RaiseChanged();
             }
             else if (message?.Projects != null)
             {
                 this._projects = message.Projects;
-                this.Changed?.Invoke();
+                this.RaiseChanged();
             }
             else if (message?.Error != null)
             {
@@ -308,7 +319,27 @@ namespace Stint.Keypad
             }
             if (raise)
             {
-                this.Changed?.Invoke();
+                this.RaiseChanged();
+            }
+        }
+
+        /// <summary>
+        /// Tell every listener (each key) about a change. Each one is called on its
+        /// own, so a key that throws can't stop the others or break the connection.
+        /// </summary>
+        private void RaiseChanged()
+        {
+            // GetInvocationList: the separate functions added with `Changed +=`.
+            foreach (var listener in this.Changed?.GetInvocationList() ?? Array.Empty<Delegate>())
+            {
+                try
+                {
+                    ((Action)listener)();
+                }
+                catch (Exception ex)
+                {
+                    this._log($"A key failed to update: {ex}");
+                }
             }
         }
     }
