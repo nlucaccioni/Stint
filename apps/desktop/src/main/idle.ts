@@ -28,6 +28,21 @@ export interface IdleAway {
   returnedAt: number
 }
 
+/**
+ * A new absence, combined with one the user hasn't answered yet. If they ignored
+ * the first "You were away" prompt and went away again, the prompt covers both,
+ * from the first time they left; otherwise Discard would only remove the second
+ * absence. An unanswered absence for another timer no longer applies.
+ */
+export function mergeAway(pending: IdleAway | null, next: IdleAway): IdleAway {
+  if (!pending || pending.sessionId !== next.sessionId) return next
+  return {
+    sessionId: next.sessionId,
+    idleStartedAt: Math.min(pending.idleStartedAt, next.idleStartedAt),
+    returnedAt: Math.max(pending.returnedAt, next.returnedAt),
+  }
+}
+
 export class IdleWatcher {
   /** When the current absence began, and which session was running then. */
   private away: { since: number; sessionId: string } | null = null

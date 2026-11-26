@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it } from 'vitest'
-import { IdleWatcher, type IdleAway } from './idle'
+import { IdleWatcher, mergeAway, type IdleAway } from './idle'
 
 const MIN = 60_000
 let clock: number
@@ -112,5 +112,24 @@ describe('sleep and lock', () => {
     running = null
     watcher.resume()
     expect(returns).toEqual([])
+  })
+})
+
+describe('an absence while a prompt is still unanswered', () => {
+  const first: IdleAway = { sessionId: 's1', idleStartedAt: 1_000, returnedAt: 2_000 }
+
+  it('covers both absences, from the first time away', () => {
+    const second: IdleAway = { sessionId: 's1', idleStartedAt: 2_500, returnedAt: 4_000 }
+    expect(mergeAway(first, second)).toEqual({
+      sessionId: 's1',
+      idleStartedAt: 1_000,
+      returnedAt: 4_000,
+    })
+  })
+
+  it('replaces an absence for another timer, or when nothing is pending', () => {
+    const other: IdleAway = { sessionId: 's2', idleStartedAt: 2_500, returnedAt: 4_000 }
+    expect(mergeAway(first, other)).toEqual(other)
+    expect(mergeAway(null, other)).toEqual(other)
   })
 })

@@ -38,7 +38,7 @@ import { HEARTBEAT_MS, readHeartbeat, writeHeartbeat } from './heartbeat'
 import { HotkeyService } from './hotkeys'
 import { createTray, type TrayHandle } from './tray'
 import type { TrayCommand, TrayModel } from './tray-menu'
-import { IdleWatcher } from './idle'
+import { IdleWatcher, mergeAway } from './idle'
 import { appUserModelId } from './app-id'
 import { LocalApiController } from './local-api/controller'
 import { buildProjects, buildState } from './local-api/state'
@@ -172,7 +172,8 @@ function startIdleWatcher(database: Db): void {
     now: () => Date.now(),
     thresholdMs: () => getPreferences(database).idleMinutes * 60_000,
     runningSessionId: () => getRunningSession(database)?.id ?? null,
-    onReturn: setPendingIdle,
+    // An unanswered prompt grows to cover a second absence (see mergeAway).
+    onReturn: (away) => setPendingIdle(mergeAway(pendingIdle, away)),
   })
   setInterval(() => watcher.tick(), 5_000)
   powerMonitor.on('suspend', () => watcher.suspend())
