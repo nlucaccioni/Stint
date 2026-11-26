@@ -108,7 +108,9 @@ namespace Stint.Keypad
         public void Dispose()
         {
             this._stop.Cancel();
-            this._sendLock.Dispose();
+            // _sendLock is deliberately not disposed: a key press arriving during
+            // unload would then throw from it. A SemaphoreSlim holds nothing that
+            // needs releasing unless its wait handle is used, which it isn't here.
         }
 
         // Commands. They do nothing while offline: a key press then is simply lost,
