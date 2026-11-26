@@ -5,6 +5,7 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import {
   billingStatus,
+  dayRange,
   filterSessions,
   formatClock,
   groupByDay,
@@ -405,7 +406,8 @@ function rangeLabel(range: TimeRange, zone: string): string {
 function dayLabel(dayStart: number, zone: string, now: number): string {
   const day = toLocalParts(dayStart, zone).date
   if (day === toLocalParts(now, zone).date) return 'Today'
-  if (day === toLocalParts(now - 86_400_000, zone).date) return 'Yesterday'
+  // The day before today's start, not 24 hours ago: days are 23 or 25 hours on DST changes.
+  if (day === toLocalParts(dayRange(now, zone).start - 1, zone).date) return 'Yesterday'
   const sameYear = day.slice(0, 4) === toLocalParts(now, zone).date.slice(0, 4)
   return new Intl.DateTimeFormat(undefined, {
     weekday: 'long',
