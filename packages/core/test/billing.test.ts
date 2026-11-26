@@ -364,8 +364,11 @@ describe('changing batches', () => {
   })
 
   it('counts days waiting since billing', () => {
-    expect(daysWaiting({ billedAt: at(2026, 4, 1, 12) }, at(2026, 4, 1, 18))).toBe(0)
-    expect(daysWaiting({ billedAt: at(2026, 4, 1, 12) }, at(2026, 4, 11, 13))).toBe(10)
+    expect(daysWaiting({ billedAt: at(2026, 4, 1, 12) }, at(2026, 4, 1, 18), 'UTC')).toBe(0)
+    expect(daysWaiting({ billedAt: at(2026, 4, 1, 12) }, at(2026, 4, 11, 13), 'UTC')).toBe(10)
+    // Billed at 10pm, looked at 9am the next morning (New York): one day, not zero.
+    const ny = 'America/New_York'
+    expect(daysWaiting({ billedAt: at(2026, 4, 2, 2) }, at(2026, 4, 2, 13), ny)).toBe(1)
   })
 })
 

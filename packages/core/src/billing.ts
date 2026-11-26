@@ -2,6 +2,8 @@
 // Billing batches (SPEC.md §6 "Billing batches"). Billing status is always derived
 // from a session's batch, never stored. Batches lock their sessions; unlocking is a
 // deliberate action. Like other core actions, these return changes to save.
+import { differenceInCalendarDays } from 'date-fns'
+import { tz } from '@date-fns/tz'
 import { update, type ChangeContext, type SessionChange } from './changes'
 import { StintError } from './errors'
 import { newId as defaultNewId } from './ids'
@@ -230,9 +232,13 @@ export function unbilledByClient(
   return result.sort((a, b) => b.billedMs - a.billedMs)
 }
 
-/** Whole calendar days since the batch was billed (0 on the day itself). */
-export function daysWaiting(batch: Pick<BillingBatch, 'billedAt'>, now: number): number {
-  return Math.max(0, Math.floor((now - batch.billedAt) / 86_400_000))
+/** Calendar days since the batch was billed, in `zone` (0 on the day itself, 1 the next day). */
+export function daysWaiting(
+  batch: Pick<BillingBatch, 'billedAt'>,
+  now: number,
+  zone: string,
+): number {
+  return Math.max(0, differenceInCalendarDays(now, batch.billedAt, { in: tz(zone) }))
 }
 
 // ---------------------------------------------------------------------------

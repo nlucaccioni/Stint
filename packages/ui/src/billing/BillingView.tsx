@@ -155,7 +155,7 @@ export function BillingView(props: BillingViewProps) {
           clientById={clientById}
           zone={zone}
           dateColumn={(b) => {
-            const days = daysWaiting(b, now)
+            const days = daysWaiting(b, now, zone)
             return `${formatDay(b.billedAt, zone)} · ${days === 1 ? '1 day' : `${days} days`}`
           }}
           dateHeading="Billed · Waiting"
