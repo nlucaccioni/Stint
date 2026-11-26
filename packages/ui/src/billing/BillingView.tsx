@@ -3,6 +3,7 @@
 // paid history. All figures are derived from sessions (core), never stored.
 import { useMemo, useState, type CSSProperties } from 'react'
 import {
+  batchZone,
   billingSummary,
   daysWaiting,
   formatClock,
@@ -72,7 +73,7 @@ export function BillingView(props: BillingViewProps) {
           client,
           { minutes: batch.roundingMinutes, mode: batch.roundingMode, scope: batch.roundingScope },
           now,
-          zone,
+          batchZone(batch, zone),
         ),
       })
     }

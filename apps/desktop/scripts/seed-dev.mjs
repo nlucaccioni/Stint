@@ -259,6 +259,7 @@ function seed() {
       rounding_minutes: 15,
       rounding_mode: 'up',
       rounding_scope: 'project',
+      time_zone: null,
     }
     insert('billing_batches', row)
     return { ...b, id: row.id }

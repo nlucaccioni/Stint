@@ -78,6 +78,12 @@ export interface BillingBatch extends SyncFields {
   roundingMode: RoundingMode
   /** What was rounded. Batches made before this setting existed rounded each session. */
   roundingScope: RoundingScope
+  /**
+   * The IANA time zone the batch was billed in, for rounding each project's time
+   * per day, so travelling later doesn't regroup its days. null for batches made
+   * before this was recorded: they use the current zone.
+   */
+  timeZone: string | null
 }
 
 export type RoundingMode = 'up' | 'nearest'

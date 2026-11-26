@@ -73,6 +73,7 @@ export const batchesTable = defineTable<BillingBatch>({
     roundingMinutes: 'rounding_minutes',
     roundingMode: 'rounding_mode',
     roundingScope: 'rounding_scope',
+    timeZone: 'time_zone',
   },
   booleans: [],
 })

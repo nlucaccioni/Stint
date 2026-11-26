@@ -83,6 +83,8 @@ export interface ApiDeps {
   appInfo: AppInfo
   /** Injectable clock for tests. */
   now?: () => number
+  /** The computer's time zone (IANA name); injectable for tests. */
+  timeZone?: () => string
   /** Called after any change to the running timer, so every window can update. */
   onTimerChanged?: (state: TimerState) => void
   /** Called after any session is added, edited, or deleted. */
@@ -747,6 +749,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
             reference: input.reference,
             billedAt: input.billedAt,
             note: input.note,
+            timeZone: deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
           },
           {
             sessions: listUnbilledSessions(db),

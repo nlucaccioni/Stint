@@ -74,6 +74,7 @@ export function batch(overrides: Partial<BillingBatch> = {}): BillingBatch {
     roundingMinutes: 0,
     roundingMode: 'up',
     roundingScope: 'project',
+    timeZone: null,
     ...overrides,
   }
 }

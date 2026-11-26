@@ -6,6 +6,7 @@ import { useState, type CSSProperties, type FormEvent } from 'react'
 import { LockOpen } from 'lucide-react'
 import {
   batchCandidates,
+  batchZone,
   billingLines,
   billingSummary,
   formatClock,
@@ -59,8 +60,10 @@ export function BatchDialog(props: BatchDialogProps) {
     mode: batch.roundingMode,
     scope: batch.roundingScope,
   }
-  const summary = billingSummary(sessions, projects, client, rounding, now, zone)
-  const lines = billingLines(sessions, projects, client, rounding, now, zone)
+  // Days are counted where the batch was billed (older batches: here and now).
+  const daysZone = batchZone(batch, zone)
+  const summary = billingSummary(sessions, projects, client, rounding, now, daysZone)
+  const lines = billingLines(sessions, projects, client, rounding, now, daysZone)
   const projectById = new Map(projects.map((p) => [p.id, p]))
   // A batch for one project: shown in the title, and only that project's time can be added.
   const onlyProject =

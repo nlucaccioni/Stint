@@ -211,3 +211,9 @@ describe("changing a billed client's currency", () => {
     expect(api.listProjects()[0]!.hourlyRateCents).toBe(86) // 85.50 → ¥86
   })
 })
+
+describe('the time zone of a batch', () => {
+  it("records the computer's time zone, for rounding per day later", () => {
+    expect(bill().timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+  })
+})

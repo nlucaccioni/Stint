@@ -233,6 +233,11 @@ export function unbilledByClient(
 }
 
 /** Calendar days since the batch was billed, in `zone` (0 on the day itself, 1 the next day). */
+/** The zone a batch's days are counted in: its own, or `zone` for older batches. */
+export function batchZone(batch: Pick<BillingBatch, 'timeZone'>, zone: string): string {
+  return batch.timeZone ?? zone
+}
+
 export function daysWaiting(
   batch: Pick<BillingBatch, 'billedAt'>,
   now: number,
@@ -251,6 +256,8 @@ export interface NewBatchInput {
   reference: string
   billedAt: number
   note: string
+  /** The user's time zone now (see BillingBatch.timeZone). */
+  timeZone: string
 }
 
 /** What a batch action changes: the batch itself and its sessions. */
@@ -303,6 +310,7 @@ export function createBatch(
     roundingMinutes: context.rounding.minutes,
     roundingMode: context.rounding.mode,
     roundingScope: context.rounding.scope,
+    timeZone: input.timeZone,
   }
   return {
     batch,

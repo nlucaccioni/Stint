@@ -135,4 +135,10 @@ export const migrations: readonly string[] = [
   ALTER TABLE billing_batches ADD COLUMN rounding_scope TEXT NOT NULL DEFAULT 'session'
     CHECK (rounding_scope IN ('project', 'day', 'session'));
   `,
+
+  // 7 — the time zone a batch was billed in, so rounding per day keeps its days if
+  // the user later travels. Existing batches get NULL and use the current zone.
+  `
+  ALTER TABLE billing_batches ADD COLUMN time_zone TEXT;
+  `,
 ]

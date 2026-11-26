@@ -257,6 +257,7 @@ describe('createBatch', () => {
     reference: '  INV-042 ',
     billedAt: at(2026, 4, 1, 16),
     note: '',
+    timeZone: 'Europe/Rome',
   }
   const context = {
     sessions,
@@ -275,6 +276,7 @@ describe('createBatch', () => {
       roundingMinutes: 6,
       roundingMode: 'up',
       roundingScope: 'day',
+      timeZone: 'Europe/Rome',
     })
     expect(changes).toEqual([
       {
