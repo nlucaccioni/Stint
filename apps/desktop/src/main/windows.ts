@@ -2,6 +2,7 @@
 // Shared setup for every Stint window: the same security settings, the same
 // renderer page (a hash picks the view), and no navigation away from the app.
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, shell, type BrowserWindowConstructorOptions } from 'electron'
 
 export function createSecureWindow(
@@ -37,6 +38,14 @@ export function createSecureWindow(
     })
   }
   return win
+}
+
+/** The renderer page's URL, without a view hash. */
+export function rendererPageUrl(): string {
+  if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
+    return process.env['ELECTRON_RENDERER_URL']
+  }
+  return pathToFileURL(join(import.meta.dirname, '../renderer/index.html')).href
 }
 
 /** Load the renderer; `view` selects a screen other than the main window ("switcher"). */
