@@ -64,6 +64,9 @@ jobs:
           fi
 
       - run: pnpm install --frozen-lockfile
+      # The same checks as CI, in case the tag isn't on a commit that passed it.
+      - run: pnpm typecheck
+      - run: pnpm lint
       - run: pnpm test
 
       - name: Build and upload installers
