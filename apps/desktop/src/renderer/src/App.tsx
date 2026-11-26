@@ -43,9 +43,6 @@ import { useSessions } from './useSessions'
 import { useTimer } from './useTimer'
 import styles from './App.module.css'
 
-// The computer's time zone; days and weeks start at local midnight.
-const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-
 type Tab = AppView
 /** Settings isn't a tab: it opens from the gear next to the timer. */
 const TABS: { tab: Tab; label: string }[] = [
@@ -71,6 +68,10 @@ export function App() {
   // The Time tab's range and filters, kept until the app restarts. `now` refreshes
   // each minute so "this week" rolls over at the start of a new week.
   const now = useNow(true, 60_000)
+  // The computer's time zone; days and weeks start at local midnight. Read on
+  // every render (at least once a minute, with `now`), so changing it (or
+  // travelling) needs no restart. It's a string, so an unchanged zone changes nothing.
+  const zone = currentTimeZone()
   const [timeSelection, setTimeSelection] = useState<TimeSelection>({
     kind: 'period',
     period: 'week',
@@ -310,4 +311,8 @@ export function App() {
       )}
     </div>
   )
+}
+
+function currentTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone
 }
