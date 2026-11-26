@@ -82,6 +82,12 @@ export function BatchDialog(props: BatchDialogProps) {
     return ms
   }
 
+  // Paid before it was billed is almost always a typo, but can be real (a deposit
+  // paid up front), so it's a warning the user can go past, not an error.
+  const paidDay = isPaid ? toLocalParts(batch.paidAt!, zone).date : paidOn
+  const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
+  const paidBeforeBilled = isDate(paidDay) && isDate(billedOn) && paidDay < billedOn
+
   function save(e: FormEvent) {
     e.preventDefault()
     void run(() =>
@@ -248,6 +254,12 @@ export function BatchDialog(props: BatchDialogProps) {
           </div>
         )}
 
+        {paidBeforeBilled && (
+          <p className={styles.datesWarning} role="status">
+            {isPaid ? 'Paid' : 'Paid On'} ({formatDay(day(paidDay), zone)}) is before Billed On (
+            {formatDay(day(billedOn), zone)}). Check the dates, or go ahead if that’s right.
+          </p>
+        )}
         {error && (
           <p className={formStyles.error} role="alert">
             {error}
@@ -271,13 +283,13 @@ export function BatchDialog(props: BatchDialogProps) {
                 )
               }
             >
-              Mark Paid
+              {paidBeforeBilled ? 'Mark Paid Anyway' : 'Mark Paid'}
             </Button>
           )}
           <div className={formStyles.actions}>
             <Button onClick={props.onClose}>Close</Button>
             <Button type="submit" variant="primary" disabled={saving}>
-              Save Details
+              {paidBeforeBilled && isPaid ? 'Save Anyway' : 'Save Details'}
             </Button>
           </div>
         </div>
