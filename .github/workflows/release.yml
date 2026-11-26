@@ -6,6 +6,9 @@
 #   2. git tag v0.2.0 && git push origin v0.2.0
 #   3. When both jobs finish, review the draft on the Releases page and publish it.
 #      The app's update check only sees published (non-draft) releases.
+#
+# Actions are pinned to exact commits (a tag can be moved to other code; a commit
+# can't). Dependabot (.github/dependabot.yml) proposes updates.
 name: Release
 
 on:
@@ -44,9 +47,9 @@ jobs:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
