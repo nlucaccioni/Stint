@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HotkeyAction } from '../shared/hotkeys'
-import { HotkeyService, type HotkeyOverrides, type ShortcutRegistry } from './hotkeys'
+import {
+  HotkeyService,
+  PAUSE_LIMIT_MS,
+  type HotkeyOverrides,
+  type ShortcutRegistry,
+} from './hotkeys'
 
 /** A fake globalShortcut: some accelerators are "owned by another app". */
 class FakeRegistry implements ShortcutRegistry {
@@ -91,5 +96,29 @@ describe('HotkeyService', () => {
     expect(registry.registered.size).toBe(0)
     s.setPaused(false)
     expect(registry.registered.size).toBe(11)
+  })
+
+  describe('if the un-pause never comes (the window reloaded mid-recording)', () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('restores the shortcuts after the time limit', () => {
+      const s = service()
+      s.setPaused(true)
+      vi.advanceTimersByTime(PAUSE_LIMIT_MS - 1)
+      expect(registry.registered.size).toBe(0)
+      vi.advanceTimersByTime(1)
+      expect(registry.registered.size).toBe(11)
+      expect(s.state().paused).toBe(false)
+    })
+
+    it('starts the limit again with each pause request', () => {
+      const s = service()
+      s.setPaused(true)
+      vi.advanceTimersByTime(PAUSE_LIMIT_MS - 1)
+      s.setPaused(true)
+      vi.advanceTimersByTime(PAUSE_LIMIT_MS - 1)
+      expect(s.state().paused).toBe(true)
+    })
   })
 })

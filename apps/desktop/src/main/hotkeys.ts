@@ -29,9 +29,13 @@ export interface HotkeyServiceDeps {
   onAction: (action: HotkeyAction) => void
 }
 
+/** The longest shortcuts stay paused without a new pause request. */
+export const PAUSE_LIMIT_MS = 60_000
+
 export class HotkeyService {
   private overrides: HotkeyOverrides
   private paused = false
+  private pauseTimer: ReturnType<typeof setTimeout> | undefined
   private status = {} as Record<HotkeyAction, HotkeyStatus>
 
   constructor(private readonly deps: HotkeyServiceDeps) {
@@ -101,9 +105,16 @@ export class HotkeyService {
     return this.apply()
   }
 
-  /** Temporarily release all shortcuts, so the settings screen can record a new one. */
+  /**
+   * Temporarily release all shortcuts, so the settings screen can record a new one.
+   * The pause ends by itself after PAUSE_LIMIT_MS, in case the window reloads or
+   * crashes mid-recording and never sends the un-pause.
+   */
   setPaused(paused: boolean): HotkeyState {
+    clearTimeout(this.pauseTimer)
+    this.pauseTimer = undefined
     this.paused = paused
+    if (paused) this.pauseTimer = setTimeout(() => this.setPaused(false), PAUSE_LIMIT_MS)
     return this.apply()
   }
 }
