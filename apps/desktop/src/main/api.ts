@@ -308,11 +308,22 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     return prefs
   }
 
-  /** Deleted projects can't stay in favorite slots. */
-  function dropFavorites(projectIds: string[]): void {
+  /**
+   * Deleted projects can't stay in favorite slots. Only saves: runs inside the
+   * delete's transaction, so the caller announces the change once it's committed
+   * (with `preferencesChanged`), never for a delete that's rolled back.
+   * Returns whether anything changed.
+   */
+  function dropFavorites(projectIds: string[]): boolean {
     const { favorites } = getPreferences(db)
     const next = withoutFavorites(favorites, projectIds)
-    if (next.some((id, i) => id !== favorites[i])) savePreferences({ favorites: next })
+    if (next.every((id, i) => id === favorites[i])) return false
+    setPreferences(db, { favorites: next }, ctx())
+    return true
+  }
+
+  function preferencesChanged(): void {
+    deps.onPreferencesChanged?.(getPreferences(db))
   }
 
   function stamp() {
@@ -819,6 +830,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     deleteProject: (...args) => {
       const [projectId] = z.tuple([id]).parse(args)
       existingProject(projectId)
+      let favoritesChanged = false
       changeSessions(() => {
         const changes = deleteProjectSessions(
           listProjectSessions(db, [projectId]),
@@ -827,9 +839,10 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           ctx(),
         )
         updateProject(db, projectId, { deletedAt: ctx().now, ...stamp() })
-        dropFavorites([projectId])
+        favoritesChanged = dropFavorites([projectId])
         return changes
       })
+      if (favoritesChanged) preferencesChanged()
       deps.onCatalogChanged?.()
     },
 
@@ -837,6 +850,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     deleteClient: (...args) => {
       const [clientId] = z.tuple([id]).parse(args)
       existingClient(clientId)
+      let favoritesChanged = false
       changeSessions(() => {
         const projectIds = listProjects(db)
           .filter((p) => p.clientId === clientId)
@@ -850,9 +864,10 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
         const now = ctx().now
         for (const p of projectIds) updateProject(db, p, { deletedAt: now, ...stamp() })
         updateClient(db, clientId, { deletedAt: now, ...stamp() })
-        dropFavorites(projectIds)
+        favoritesChanged = dropFavorites(projectIds)
         return changes
       })
+      if (favoritesChanged) preferencesChanged()
       deps.onCatalogChanged?.()
     },
   }

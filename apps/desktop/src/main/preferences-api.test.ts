@@ -104,4 +104,27 @@ describe('favorites', () => {
     api.deleteProject(a.id)
     expect(api.getPreferences().favorites).toEqual(slots(null, b.id))
   })
+
+  it('announces the cleared slot once, after the delete is saved', () => {
+    const a = project('A')
+    const b = project('B')
+    api.updatePreferences({ favorites: slots(a.id) })
+    events = []
+    let inTransaction: boolean | null = null
+    api = createApiHandlers({
+      db,
+      deviceId: 'dev-test',
+      appInfo: { version: '0.0.0', platform: 'win32' },
+      now: () => 1_000,
+      onPreferencesChanged: (p) => {
+        inTransaction = db.isTransaction
+        events.push(p)
+      },
+    })
+    api.deleteProject(b.id)
+    expect(events).toEqual([])
+    api.deleteProject(a.id)
+    expect(events.map((p) => p.favorites)).toEqual([slots()])
+    expect(inTransaction).toBe(false)
+  })
 })
