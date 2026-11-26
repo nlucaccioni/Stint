@@ -45,13 +45,15 @@ export function toggle(
 
 /**
  * Stop the running timer now. Does nothing if nothing is running.
- * A timer stopped in the same instant it started (a double press, or the clock
- * stepping backwards) recorded no time, so it's deleted rather than saved empty.
+ * A timer stopped in the same instant it started (a double press) recorded no
+ * time, so it's deleted rather than saved empty. If the clock was set back past
+ * the start (a wrong clock corrected), the real length is unknown, so the session
+ * is kept, 1 ms long, for the user to fix rather than silently deleted.
  */
 export function stop(running: Session | null, ctx: ChangeContext): SessionChange[] {
   if (!running) return []
-  if (ctx.now <= running.startedAt) return [update(ctx, running.id, { deletedAt: ctx.now })]
-  return [update(ctx, running.id, { endedAt: ctx.now })]
+  if (ctx.now === running.startedAt) return [update(ctx, running.id, { deletedAt: ctx.now })]
+  return [update(ctx, running.id, { endedAt: Math.max(ctx.now, running.startedAt + 1) })]
 }
 
 /**

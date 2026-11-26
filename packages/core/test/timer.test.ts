@@ -90,9 +90,11 @@ describe('stop', () => {
     expect(stop(justStarted, ctx(now))).toMatchObject([{ id: 'run', patch: { deletedAt: now } }])
   })
 
-  it('deletes rather than saving a negative duration if the clock went backwards', () => {
+  it('keeps the session (1 ms long) rather than deleting it if the clock went backwards', () => {
     const future = { ...running, startedAt: now + 5_000 }
-    expect(stop(future, ctx(now))).toMatchObject([{ patch: { deletedAt: now } }])
+    const changes = stop(future, ctx(now))
+    expect(changes).toMatchObject([{ patch: { endedAt: now + 5_001 } }])
+    expect(changes[0]).not.toMatchObject({ patch: { deletedAt: expect.anything() } })
   })
 
   it('switching in the same instant replaces the empty session', () => {
