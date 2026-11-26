@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Update checks (SPEC.md Â§11). Only published GitHub Releases count; drafts are
+// Update checks (SPEC.md §11). Only published GitHub Releases count; drafts are
 // invisible to these checks, so a release goes out only when it's published.
 //
 // - Windows: electron-updater downloads the new installer in the background and
