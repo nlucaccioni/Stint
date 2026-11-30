@@ -6,7 +6,7 @@ name: Stint
 displayName: Stint
 description: Start, stop, and switch Stint timers and see your totals on the MX Keypad.
 pluginFileName: StintPlugin.dll
-version: 0.1
+version: 0.2
 author: nlucaccioni
 copyright: Copyright © 2026 nlucaccioni
 homePageUrl: https://github.com/nlucaccioni/stint

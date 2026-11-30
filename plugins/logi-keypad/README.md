@@ -72,8 +72,8 @@ Options+ behaviour that shaped the design (also in [SPEC.md](../../SPEC.md) §9)
 
 ```sh
 dotnet build src -c Release
-logiplugintool pack ./bin/Release/ ./Stint_0_1.lplug4
-logiplugintool verify ./Stint_0_1.lplug4
+logiplugintool pack ./bin/Release/ ./Stint_0_2.lplug4
+logiplugintool verify ./Stint_0_2.lplug4
 ```
 
 Name the file `Stint_<version>.lplug4`, with the version from `src/package/metadata/LoupedeckPackage.yaml`. To try it as an installed plugin, run `dotnet clean` first (so the development link doesn't load a second copy), then double-click the package. `.lplug4` files are gitignored.
