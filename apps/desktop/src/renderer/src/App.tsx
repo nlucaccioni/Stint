@@ -25,6 +25,7 @@ import {
   TimerBar,
   TotalsView,
   useNow,
+  WeekStartContext,
 } from '@stint/ui'
 import { Settings } from 'lucide-react'
 import type { AppInfo, AppView } from '../../shared/api'
@@ -120,196 +121,198 @@ export function App() {
   }, [chrome])
 
   return (
-    <div
-      className={styles.shell}
-      style={{ '--chrome-height': `${chromeHeight}px` } as CSSProperties}
-    >
-      {/* Title bar and tabs float over the content, so cards (and their glow) show
+    // Every calendar starts its weeks on Settings' Week Starts On day.
+    <WeekStartContext value={weekStartsOn}>
+      <div
+        className={styles.shell}
+        style={{ '--chrome-height': `${chromeHeight}px` } as CSSProperties}
+      >
+        {/* Title bar and tabs float over the content, so cards (and their glow) show
           through as they scroll under. */}
-      <div className={styles.chrome} ref={setChrome}>
-        <TitleBar platform={info?.platform} version={info?.version} />
-        <header className={styles.topbar}>
-          <nav className={styles.tabs} aria-label="Views">
-            {TABS.map((t) => (
-              <button
-                key={t.tab}
-                type="button"
-                className={styles.tab}
-                aria-current={tab === t.tab ? 'page' : undefined}
-                onClick={() => setTab(t.tab)}
+        <div className={styles.chrome} ref={setChrome}>
+          <TitleBar platform={info?.platform} version={info?.version} />
+          <header className={styles.topbar}>
+            <nav className={styles.tabs} aria-label="Views">
+              {TABS.map((t) => (
+                <button
+                  key={t.tab}
+                  type="button"
+                  className={styles.tab}
+                  aria-current={tab === t.tab ? 'page' : undefined}
+                  onClick={() => setTab(t.tab)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </nav>
+            <div className={styles.topbarEnd}>
+              <IconButton
+                size="md"
+                label="Settings"
+                aria-current={tab === 'settings' ? 'page' : undefined}
+                onClick={() => setTab('settings')}
               >
-                {t.label}
-              </button>
-            ))}
-          </nav>
-          <div className={styles.topbarEnd}>
-            <IconButton
-              size="md"
-              label="Settings"
-              aria-current={tab === 'settings' ? 'page' : undefined}
-              onClick={() => setTab('settings')}
-            >
-              <Settings aria-hidden />
-            </IconButton>
-            {catalog.loaded && (
-              <TimerBar
-                running={timer.running}
-                project={runningProject}
-                client={runningClient}
-                onStop={timer.stop}
-                onStopAt={timer.stopAt}
-              />
+                <Settings aria-hidden />
+              </IconButton>
+              {catalog.loaded && (
+                <TimerBar
+                  running={timer.running}
+                  project={runningProject}
+                  client={runningClient}
+                  onStop={timer.stop}
+                  onStopAt={timer.stopAt}
+                />
+              )}
+            </div>
+          </header>
+        </div>
+        {/* The whole window scrolls under the title bar, tabs, and timer, which stay put. */}
+        <OverlayScrollbar target={scroller} />
+        <div className={styles.scroll} ref={setScroller}>
+          <main className={styles.main}>
+            {catalog.loadError && (
+              <p role="alert" className={styles.error}>
+                Couldn't load data: {catalog.loadError}
+              </p>
             )}
-          </div>
-        </header>
-      </div>
-      {/* The whole window scrolls under the title bar, tabs, and timer, which stay put. */}
-      <OverlayScrollbar target={scroller} />
-      <div className={styles.scroll} ref={setScroller}>
-        <main className={styles.main}>
-          {catalog.loadError && (
-            <p role="alert" className={styles.error}>
-              Couldn't load data: {catalog.loadError}
-            </p>
-          )}
-          {catalog.loaded && prefs.loaded && (
-            <>
-              {tab === 'projects' && (
-                <ClientsView
-                  clients={catalog.clients}
-                  projects={catalog.projects}
-                  sessions={allSessions}
-                  defaultCurrency={prefs.preferences.defaultCurrency}
-                  runningProjectId={timer.running?.projectId ?? null}
-                  favorites={prefs.preferences.favorites}
-                  zone={zone}
-                  weekStartsOn={weekStartsOn}
-                  collapsedClientIds={collapsedClients.collapsed}
-                  onToggleCollapsed={collapsedClients.toggle}
-                  onSearch={() => void api.showSwitcher()}
-                  // macOS's own picker already magnifies and holds the click.
-                  pickScreenColor={
-                    info && info.platform !== 'darwin' ? () => api.pickScreenColor() : undefined
-                  }
-                  onToggleTimer={timer.toggle}
-                  onCreateClient={catalog.createClient}
-                  onUpdateClient={catalog.updateClient}
-                  onCreateProject={catalog.createProject}
-                  onUpdateProject={catalog.updateProject}
-                  onDeleteClient={catalog.deleteClient}
-                  onDeleteProject={catalog.deleteProject}
-                  onMoveClient={catalog.moveClient}
-                  onMoveProject={catalog.moveProject}
-                  onShowTime={(scope) => showTime(scope, { kind: 'all' })}
-                />
-              )}
-              {tab === 'time' && (
-                <SessionLog
-                  selection={timeSelection}
-                  onSelectionChange={setTimeSelection}
-                  range={timeRange}
-                  filter={timeFilter}
-                  onFilterChange={setTimeFilter}
-                  sessions={sessions}
-                  projects={catalog.projects}
-                  clients={catalog.clients}
-                  batches={billing.batches}
-                  zone={zone}
-                  onAdd={() => setEditing({})}
-                  onEdit={(session) => setEditing({ session })}
-                  onUpdateMany={api.updateSessions}
-                  onDeleteMany={api.deleteSessions}
-                />
-              )}
-              {tab === 'totals' && (
-                <TotalsView
-                  selection={totalsSelection}
-                  onSelectionChange={setTotalsSelection}
-                  range={totalsRange}
-                  sessions={totalsSessions}
-                  projects={catalog.projects}
-                  clients={catalog.clients}
-                  zone={zone}
-                  onExport={() =>
-                    api.exportCsv(
-                      { start: totalsRange.start, end: totalsRange.end },
-                      zone,
-                      totalsFilter,
-                    )
-                  }
-                  onShowExport={() => void api.showExportedFile()}
-                  filter={totalsFilter}
-                  onFilterChange={setTotalsFilter}
-                  batches={billing.batches}
-                  onShowTime={(scope) =>
-                    showTime(scope, toTimeSelection(totalsSelection), totalsFilter.billing)
-                  }
-                />
-              )}
-              {tab === 'billing' && (
-                <BillingView
-                  clients={catalog.clients}
-                  projects={catalog.projects}
-                  batches={billing.batches}
-                  unbilledSessions={billing.unbilledSessions}
-                  billedSessions={billing.billedSessions}
-                  rounding={{
-                    minutes: prefs.preferences.billingRoundingMinutes,
-                    mode: prefs.preferences.billingRoundingMode,
-                    scope: prefs.preferences.billingRoundingScope,
-                  }}
-                  zone={zone}
-                  onCreateBatch={api.createBatch}
-                  onUpdateBatch={api.updateBatch}
-                  onAddToBatch={api.addToBatch}
-                  onUnlockSession={api.unlockSession}
-                  onUnbillBatch={api.unbillBatch}
-                />
-              )}
-              {tab === 'settings' && info && (
-                <div className={styles.settings}>
-                  <SettingsView
-                    preferences={prefs.preferences}
+            {catalog.loaded && prefs.loaded && (
+              <>
+                {tab === 'projects' && (
+                  <ClientsView
+                    clients={catalog.clients}
+                    projects={catalog.projects}
+                    sessions={allSessions}
+                    defaultCurrency={prefs.preferences.defaultCurrency}
+                    runningProjectId={timer.running?.projectId ?? null}
+                    favorites={prefs.preferences.favorites}
+                    zone={zone}
+                    collapsedClientIds={collapsedClients.collapsed}
+                    onToggleCollapsed={collapsedClients.toggle}
+                    onSearch={() => void api.showSwitcher()}
+                    // macOS's own picker already magnifies and holds the click.
+                    pickScreenColor={
+                      info && info.platform !== 'darwin' ? () => api.pickScreenColor() : undefined
+                    }
+                    onToggleTimer={timer.toggle}
+                    onCreateClient={catalog.createClient}
+                    onUpdateClient={catalog.updateClient}
+                    onCreateProject={catalog.createProject}
+                    onUpdateProject={catalog.updateProject}
+                    onDeleteClient={catalog.deleteClient}
+                    onDeleteProject={catalog.deleteProject}
+                    onMoveClient={catalog.moveClient}
+                    onMoveProject={catalog.moveProject}
+                    onShowTime={(scope) => showTime(scope, { kind: 'all' })}
+                  />
+                )}
+                {tab === 'time' && (
+                  <SessionLog
+                    selection={timeSelection}
+                    onSelectionChange={setTimeSelection}
+                    range={timeRange}
+                    filter={timeFilter}
+                    onFilterChange={setTimeFilter}
+                    sessions={sessions}
                     projects={catalog.projects}
                     clients={catalog.clients}
-                    onSave={prefs.update}
+                    batches={billing.batches}
+                    zone={zone}
+                    onAdd={() => setEditing({})}
+                    onEdit={(session) => setEditing({ session })}
+                    onUpdateMany={api.updateSessions}
+                    onDeleteMany={api.deleteSessions}
                   />
-                  <ShortcutSettings platform={info.platform} />
-                  <KeypadSettings />
-                  <SystemSettings />
-                </div>
-              )}
-            </>
-          )}
-        </main>
+                )}
+                {tab === 'totals' && (
+                  <TotalsView
+                    selection={totalsSelection}
+                    onSelectionChange={setTotalsSelection}
+                    range={totalsRange}
+                    sessions={totalsSessions}
+                    projects={catalog.projects}
+                    clients={catalog.clients}
+                    zone={zone}
+                    onExport={() =>
+                      api.exportCsv(
+                        { start: totalsRange.start, end: totalsRange.end },
+                        zone,
+                        totalsFilter,
+                      )
+                    }
+                    onShowExport={() => void api.showExportedFile()}
+                    filter={totalsFilter}
+                    onFilterChange={setTotalsFilter}
+                    batches={billing.batches}
+                    onShowTime={(scope) =>
+                      showTime(scope, toTimeSelection(totalsSelection), totalsFilter.billing)
+                    }
+                  />
+                )}
+                {tab === 'billing' && (
+                  <BillingView
+                    clients={catalog.clients}
+                    projects={catalog.projects}
+                    batches={billing.batches}
+                    unbilledSessions={billing.unbilledSessions}
+                    billedSessions={billing.billedSessions}
+                    rounding={{
+                      minutes: prefs.preferences.billingRoundingMinutes,
+                      mode: prefs.preferences.billingRoundingMode,
+                      scope: prefs.preferences.billingRoundingScope,
+                    }}
+                    zone={zone}
+                    onCreateBatch={api.createBatch}
+                    onUpdateBatch={api.updateBatch}
+                    onAddToBatch={api.addToBatch}
+                    onUnlockSession={api.unlockSession}
+                    onUnbillBatch={api.unbillBatch}
+                  />
+                )}
+                {tab === 'settings' && info && (
+                  <div className={styles.settings}>
+                    <SettingsView
+                      preferences={prefs.preferences}
+                      projects={catalog.projects}
+                      clients={catalog.clients}
+                      onSave={prefs.update}
+                    />
+                    <ShortcutSettings platform={info.platform} />
+                    <KeypadSettings />
+                    <SystemSettings />
+                  </div>
+                )}
+              </>
+            )}
+          </main>
+        </div>
+        {editing && (
+          <SessionDialog
+            session={editing.session}
+            projects={catalog.projects}
+            clients={catalog.clients}
+            zone={zone}
+            defaultDate={toLocalParts(now, zone).date}
+            checkOverlaps={api.findOverlaps}
+            onCreate={api.createSession}
+            onUpdate={api.updateSession}
+            onSplit={api.splitSession}
+            onDelete={api.deleteSession}
+            onUnlock={api.unlockSession}
+            batch={billing.batches.find((b) => b.id === editing.session?.billingBatchId) ?? null}
+            onClose={() => setEditing(null)}
+          />
+        )}
+        {idle.away && (
+          <IdleDialog
+            idleStartedAt={idle.away.idleStartedAt}
+            returnedAt={idle.away.returnedAt}
+            projectName={runningProject?.name ?? 'your project'}
+            zone={zone}
+            onChoose={idle.resolve}
+          />
+        )}
       </div>
-      {editing && (
-        <SessionDialog
-          session={editing.session}
-          projects={catalog.projects}
-          clients={catalog.clients}
-          zone={zone}
-          defaultDate={toLocalParts(now, zone).date}
-          checkOverlaps={api.findOverlaps}
-          onCreate={api.createSession}
-          onUpdate={api.updateSession}
-          onSplit={api.splitSession}
-          onDelete={api.deleteSession}
-          onUnlock={api.unlockSession}
-          batch={billing.batches.find((b) => b.id === editing.session?.billingBatchId) ?? null}
-          onClose={() => setEditing(null)}
-        />
-      )}
-      {idle.away && (
-        <IdleDialog
-          idleStartedAt={idle.away.idleStartedAt}
-          returnedAt={idle.away.returnedAt}
-          projectName={runningProject?.name ?? 'your project'}
-          zone={zone}
-          onChoose={idle.resolve}
-        />
-      )}
-    </div>
+    </WeekStartContext>
   )
 }
 

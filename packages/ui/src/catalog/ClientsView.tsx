@@ -20,7 +20,6 @@ import {
   type ProjectSummary,
   type ScopeFilter,
   type Session,
-  type WeekStartDay,
 } from '@stint/core'
 import {
   ChevronUp,
@@ -70,7 +69,6 @@ export interface ClientsViewProps {
   /** For rolling budgets. */
   zone: string
   /** Default reset weekday for new weekly budgets. */
-  weekStartsOn: WeekStartDay
   /** Clients whose cards are collapsed (remembered by the app). */
   collapsedClientIds: ReadonlySet<string>
   onToggleCollapsed: (clientId: string) => void
@@ -248,7 +246,6 @@ export function ClientsView(props: ClientsViewProps) {
         <ProjectForm
           client={editing.client}
           project={editing.project}
-          weekStartsOn={props.weekStartsOn}
           timeToConvert={(billable) => {
             if (!editing.project) return 0
             const now = Date.now()

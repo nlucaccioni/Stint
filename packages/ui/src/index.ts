@@ -6,7 +6,7 @@ export { IconButton, type IconButtonProps } from './components/IconButton'
 export { Menu, type MenuItem, type MenuProps } from './components/Menu'
 export { Select, type SelectOption, type SelectProps } from './components/Select'
 export { ColorPicker, type ColorPickerProps } from './components/ColorPicker'
-export { DateInput, type DateInputProps } from './components/DateInput'
+export { DateInput, WeekStartContext, type DateInputProps } from './components/DateInput'
 export {
   DateTimeInput,
   TimeInput,

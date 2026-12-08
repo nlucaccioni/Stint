@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // New/Edit Project modal (Figma: New Project, with its budget variants). Deleting
 // lives in the project's ⋯ menu.
-import { useState, type FormEvent } from 'react'
+import { useContext, useState, type FormEvent } from 'react'
 import {
   formatClock,
   formatMoney,
@@ -16,9 +16,9 @@ import {
   type Client,
   type Project,
   type ProjectEdits,
-  type WeekStartDay,
 } from '@stint/core'
 import { Button } from '../components/Button'
+import { WeekStartContext } from '../components/DateInput'
 import { Dialog } from '../components/Dialog'
 import { CheckBox, Field } from '../components/Field'
 import { Select } from '../components/Select'
@@ -50,7 +50,6 @@ export interface ProjectFormProps {
   /** Omit to create a new project. */
   project?: Project
   /** Default reset weekday for a new weekly budget. */
-  weekStartsOn: WeekStartDay
   /**
    * How much of the project's unbilled time would change to `billable` (ms). When
    * Billable is flipped and there's some, the user is asked whether to move it.
@@ -64,11 +63,11 @@ export interface ProjectFormProps {
 export function ProjectForm({
   client,
   project,
-  weekStartsOn,
   timeToConvert,
   onSubmit,
   onClose,
 }: ProjectFormProps) {
+  const weekStartsOn = useContext(WeekStartContext)
   const [name, setName] = useState(project?.name ?? '')
   const [rate, setRate] = useState(
     project?.hourlyRateCents != null ? toMoneyInput(project.hourlyRateCents, client.currency) : '',

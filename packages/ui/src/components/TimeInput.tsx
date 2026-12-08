@@ -34,7 +34,6 @@ export interface DateTimeInputProps {
   /** "YYYY-MM-DDTHH:MM" (local), like <input type="datetime-local">. */
   value: string
   onChange: (value: string) => void
-  weekStartsOn?: number
   /** Set by Field: goes to the date button, which the label then points at. */
   id?: string
   className?: string
@@ -51,7 +50,6 @@ export function DateTimeInput(props: DateTimeInputProps) {
         className={styles.pairDate}
         aria-describedby={props['aria-describedby']}
         value={date}
-        weekStartsOn={props.weekStartsOn}
         onChange={(d) => props.onChange(`${d}T${time}`)}
       />
       <TimeInput

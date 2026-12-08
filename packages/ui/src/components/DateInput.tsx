@@ -5,17 +5,31 @@
 //
 // Keyboard: arrows move a day/week, PageUp/PageDown a month, Home/End the week's
 // ends, Enter or Space picks, Esc closes.
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import {
+  createContext,
+  useContext,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react'
+import { defaultPreferences, type WeekStartDay } from '@stint/core'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { IconButton } from './IconButton'
 import styles from './DateInput.module.css'
+
+/**
+ * Settings' Week Starts On, for everything below it: the calendars' first column
+ * and the default weekly reset day of a new project's budget. The app provides it,
+ * so the calendars match the week ranges.
+ */
+export const WeekStartContext = createContext<WeekStartDay>(defaultPreferences.weekStartsOn)
 
 export interface DateInputProps {
   /** "YYYY-MM-DD", or "" for none. */
   value: string
   onChange: (value: string) => void
-  /** First column of the calendar: 0 = Sunday … 6 = Saturday. Default Monday. */
-  weekStartsOn?: number
   /** Set by Field: the label's target, plus its hint wiring. */
   id?: string
   className?: string
@@ -56,7 +70,8 @@ function shift(date: Ymd, days: number, months = 0): Ymd {
 }
 
 export function DateInput(props: DateInputProps) {
-  const { value, onChange, weekStartsOn = 1 } = props
+  const { value, onChange } = props
+  const weekStartsOn = useContext(WeekStartContext)
   const panelId = useId()
   const anchor = `--date-${panelId.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const panelRef = useRef<HTMLDivElement>(null)
