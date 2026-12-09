@@ -173,98 +173,100 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
   return (
     <Dialog title="Create Batch" onClose={props.onClose} wide>
       <form className={`${formStyles.form} ${styles.fill}`} onSubmit={submit}>
-        <Field label="Client or Project">
-          <ProjectPicker
-            options={pickerOptions}
-            value={{ clientId, projectIds }}
-            onChange={choose}
-          />
-        </Field>
-        <div className={formStyles.row}>
-          <div className={formStyles.grow}>
-            <Field label="From">
-              <DateInput value={from} onChange={setFrom} />
-            </Field>
-          </div>
-          <div className={formStyles.grow}>
-            <Field label="To">
-              <DateInput value={to} onChange={setTo} />
-            </Field>
-          </div>
-        </div>
-
-        {/* Sized by the window, empty or full, so the dialog doesn't move (and the
-            open dropdown with it) as projects are ticked and unticked. */}
-        {candidates.length === 0 ? (
-          <div className={`${styles.sessions} ${styles.steady} ${styles.noSessions}`}>
-            <p className={formStyles.note}>
-              {projectIds.size === 0
-                ? 'Choose at least one project.'
-                : `No unbilled time for ${client.name} in this range.`}
-            </p>
-          </div>
-        ) : (
-          <ul className={`${styles.sessions} ${styles.steady}`} aria-label="Sessions to Bill">
-            {candidates.map((s) => (
-              <SessionLine
-                key={s.id}
-                session={s}
-                project={projectById.get(s.projectId)}
-                zone={zone}
-                now={now}
-                onPointerEnter={() => drag.enter(s.id)}
-                before={
-                  <SessionTick
-                    id={s.id}
-                    label="Include"
-                    checked={!excluded.has(s.id)}
-                    drag={drag}
-                  />
-                }
-              />
-            ))}
-          </ul>
-        )}
-        {/* Two lines that never wrap, so it reads cleanly and keeps its height:
-            what's billed and its total, then how it's rounded. */}
-        <div className={styles.summary}>
-          <span className={styles.summaryText}>
-            {chosen.length} of {candidates.length} sessions
-            {rounding.minutes > 0 && (
-              <span className={styles.muted}> · actual {formatClock(summary.ms)}</span>
-            )}
-          </span>
-          <strong className={styles.summaryTotal}>
-            {formatClock(summary.billedMs)} · {amountLabel(summary.amount)}
-          </strong>
-          <div className={styles.summaryRounding}>
-            <RoundingButton value={rounding} default={props.rounding} onChange={setRounding} />
-          </div>
-        </div>
-
-        <div className={formStyles.row}>
-          <div className={formStyles.grow}>
-            <Field label="Reference" hint="Invoice number, tool, etc.">
-              <input
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                placeholder="INV-042"
-              />
-            </Field>
-          </div>
-          <Field label="Billed On">
-            <DateInput value={billedOn} onChange={setBilledOn} />
+        <div className={`${formStyles.form} ${styles.body}`}>
+          <Field label="Client or Project">
+            <ProjectPicker
+              options={pickerOptions}
+              value={{ clientId, projectIds }}
+              onChange={choose}
+            />
           </Field>
-        </div>
-        <Field label="Note">
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
-        </Field>
+          <div className={formStyles.row}>
+            <div className={formStyles.grow}>
+              <Field label="From">
+                <DateInput value={from} onChange={setFrom} />
+              </Field>
+            </div>
+            <div className={formStyles.grow}>
+              <Field label="To">
+                <DateInput value={to} onChange={setTo} />
+              </Field>
+            </div>
+          </div>
 
-        {error && (
-          <p className={formStyles.error} role="alert">
-            {error}
-          </p>
-        )}
+          {/* Sized by the window, empty or full, so the dialog doesn't move (and the
+            open dropdown with it) as projects are ticked and unticked. */}
+          {candidates.length === 0 ? (
+            <div className={`${styles.sessions} ${styles.steady} ${styles.noSessions}`}>
+              <p className={formStyles.note}>
+                {projectIds.size === 0
+                  ? 'Choose at least one project.'
+                  : `No unbilled time for ${client.name} in this range.`}
+              </p>
+            </div>
+          ) : (
+            <ul className={`${styles.sessions} ${styles.steady}`} aria-label="Sessions to Bill">
+              {candidates.map((s) => (
+                <SessionLine
+                  key={s.id}
+                  session={s}
+                  project={projectById.get(s.projectId)}
+                  zone={zone}
+                  now={now}
+                  onPointerEnter={() => drag.enter(s.id)}
+                  before={
+                    <SessionTick
+                      id={s.id}
+                      label="Include"
+                      checked={!excluded.has(s.id)}
+                      drag={drag}
+                    />
+                  }
+                />
+              ))}
+            </ul>
+          )}
+          {/* Two lines that never wrap, so it reads cleanly and keeps its height:
+            what's billed and its total, then how it's rounded. */}
+          <div className={styles.summary}>
+            <span className={styles.summaryText}>
+              {chosen.length} of {candidates.length} sessions
+              {rounding.minutes > 0 && (
+                <span className={styles.muted}> · actual {formatClock(summary.ms)}</span>
+              )}
+            </span>
+            <strong className={styles.summaryTotal}>
+              {formatClock(summary.billedMs)} · {amountLabel(summary.amount)}
+            </strong>
+            <div className={styles.summaryRounding}>
+              <RoundingButton value={rounding} default={props.rounding} onChange={setRounding} />
+            </div>
+          </div>
+
+          <div className={formStyles.row}>
+            <div className={formStyles.grow}>
+              <Field label="Reference" hint="Invoice number, tool, etc.">
+                <input
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder="INV-042"
+                />
+              </Field>
+            </div>
+            <Field label="Billed On">
+              <DateInput value={billedOn} onChange={setBilledOn} />
+            </Field>
+          </div>
+          <Field label="Note">
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
+          </Field>
+
+          {error && (
+            <p className={formStyles.error} role="alert">
+              {error}
+            </p>
+          )}
+        </div>
         <div className={formStyles.actions}>
           <Button onClick={props.onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={saving || chosen.length === 0}>

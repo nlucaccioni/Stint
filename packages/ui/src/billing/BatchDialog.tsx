@@ -107,167 +107,172 @@ export function BatchDialog(props: BatchDialogProps) {
       wide
     >
       <form className={`${formStyles.form} ${styles.fill}`} onSubmit={save}>
-        <p className={formStyles.note}>
-          {isPaid
-            ? `Paid on ${formatDay(batch.paidAt!, zone)}.`
-            : `Billed ${formatDay(batch.billedAt, zone)}, waiting for payment.`}
-          {batch.roundingMinutes > 0 && ` ${capitalize(roundingLabel(rounding))}.`}
-        </p>
+        <div className={`${formStyles.form} ${styles.body}`}>
+          <p className={formStyles.note}>
+            {isPaid
+              ? `Paid on ${formatDay(batch.paidAt!, zone)}.`
+              : `Billed ${formatDay(batch.billedAt, zone)}, waiting for payment.`}
+            {batch.roundingMinutes > 0 && ` ${capitalize(roundingLabel(rounding))}.`}
+          </p>
 
-        <section className={styles.billedFor} aria-label="Billed For">
-          <h3 className={styles.billedForTitle}>Billed For</h3>
-          <table className={styles.lines}>
-            <tbody>
-              {lines.map((line) => (
-                <tr key={`${line.projectId}|${line.rateCents}`}>
-                  <th scope="row">{projectById.get(line.projectId)?.name ?? 'Unknown Project'}</th>
+          <section className={styles.billedFor} aria-label="Billed For">
+            <h3 className={styles.billedForTitle}>Billed For</h3>
+            <table className={styles.lines}>
+              <tbody>
+                {lines.map((line) => (
+                  <tr key={`${line.projectId}|${line.rateCents}`}>
+                    <th scope="row">
+                      {projectById.get(line.projectId)?.name ?? 'Unknown Project'}
+                    </th>
+                    <td className={styles.muted}>
+                      {line.rateCents === null
+                        ? 'No Rate'
+                        : `${formatMoney(line.rateCents, client.currency)}/hr`}
+                    </td>
+                    <td className={styles.num}>{formatClock(line.billedMs)}</td>
+                    <td className={styles.num}>
+                      {line.amountCents === null
+                        ? '—'
+                        : formatMoney(line.amountCents, client.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">Total</th>
                   <td className={styles.muted}>
-                    {line.rateCents === null
-                      ? 'No Rate'
-                      : `${formatMoney(line.rateCents, client.currency)}/hr`}
+                    {summary.count} {summary.count === 1 ? 'session' : 'sessions'}
                   </td>
-                  <td className={styles.num}>{formatClock(line.billedMs)}</td>
-                  <td className={styles.num}>
-                    {line.amountCents === null
-                      ? '—'
-                      : formatMoney(line.amountCents, client.currency)}
-                  </td>
+                  <td className={styles.num}>{formatClock(summary.billedMs)}</td>
+                  <td className={styles.num}>{amountLabel(summary.amount)}</td>
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">Total</th>
-                <td className={styles.muted}>
-                  {summary.count} {summary.count === 1 ? 'session' : 'sessions'}
-                </td>
-                <td className={styles.num}>{formatClock(summary.billedMs)}</td>
-                <td className={styles.num}>{amountLabel(summary.amount)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </section>
+              </tfoot>
+            </table>
+          </section>
 
-        <ul
-          className={styles.sessions}
-          style={rowsStyle(sessions.length)}
-          aria-label="Sessions in This Batch"
-        >
-          {sessions.map((s) => (
-            <SessionLine
-              key={s.id}
-              session={s}
-              project={projectById.get(s.projectId)}
-              zone={zone}
-              now={now}
-              after={
-                unlocking === s.id ? (
-                  <>
-                    <Button size="sm" onClick={() => setUnlocking(null)}>
-                      Keep
-                    </Button>
+          <ul
+            className={styles.sessions}
+            style={rowsStyle(sessions.length)}
+            aria-label="Sessions in This Batch"
+          >
+            {sessions.map((s) => (
+              <SessionLine
+                key={s.id}
+                session={s}
+                project={projectById.get(s.projectId)}
+                zone={zone}
+                now={now}
+                after={
+                  unlocking === s.id ? (
+                    <>
+                      <Button size="sm" onClick={() => setUnlocking(null)}>
+                        Keep
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() =>
+                          void run(() => props.onUnlockSession(s.id).then(() => setUnlocking(null)))
+                        }
+                      >
+                        Unlock
+                      </Button>
+                    </>
+                  ) : (
                     <Button
                       size="sm"
-                      variant="danger"
-                      onClick={() =>
-                        void run(() => props.onUnlockSession(s.id).then(() => setUnlocking(null)))
-                      }
+                      variant="ghost"
+                      title="Remove from this batch so it can be edited"
+                      aria-label="Unlock"
+                      onClick={() => setUnlocking(s.id)}
                     >
-                      Unlock
+                      <LockOpen size={14} />
                     </Button>
-                  </>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    title="Remove from this batch so it can be edited"
-                    aria-label="Unlock"
-                    onClick={() => setUnlocking(s.id)}
-                  >
-                    <LockOpen size={14} />
-                  </Button>
-                )
-              }
-            />
-          ))}
-        </ul>
-        {unlocking && (
-          <p className={formStyles.note}>
-            Unlocking removes this session from the batch so it can be edited. It becomes unbilled.
-          </p>
-        )}
-        {!isPaid && adding && (
-          <AddSessions
-            batch={batch}
-            client={client}
-            project={onlyProject}
-            projects={projects}
-            unbilledSessions={props.unbilledSessions}
-            zone={zone}
-            now={now}
-            onAdd={(ids) =>
-              run(() => props.onAddToBatch(batch.id, ids).then(() => setAdding(false)))
-            }
-            onCancel={() => setAdding(false)}
-          />
-        )}
-
-        <div className={formStyles.row}>
-          <div className={formStyles.grow}>
-            <Field label="Reference">
-              <input value={reference} onChange={(e) => setReference(e.target.value)} />
-            </Field>
-          </div>
-          <Field label="Billed On">
-            <DateInput value={billedOn} onChange={setBilledOn} />
-          </Field>
-        </div>
-        <Field label="Note">
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
-        </Field>
-
-        {!isPaid && (
-          <div className={styles.paidRow}>
-            <Field label="Paid On">
-              <DateInput value={paidOn} onChange={setPaidOn} />
-            </Field>
-            {/* Same height as the date box, so the buttons sit centered on it. */}
-            {!adding && (
-              <div className={styles.paidActions}>
-                <Button onClick={() => setAdding(true)}>Add Sessions</Button>
-              </div>
-            )}
-            <div className={`${styles.paidActions} ${styles.unbill}`}>
-              <DeleteAction
-                kind="session"
-                onError={setError}
-                deletion={{
-                  allowed: true,
-                  question: 'Un-bill this batch? All its sessions become unbilled again.',
-                  onDelete: async () => {
-                    await props.onUnbillBatch(batch.id)
-                    props.onClose()
-                  },
-                }}
-                label="Un-bill Batch"
-                confirmLabel="Un-bill"
-                warning=""
+                  )
+                }
               />
-            </div>
-          </div>
-        )}
+            ))}
+          </ul>
+          {unlocking && (
+            <p className={formStyles.note}>
+              Unlocking removes this session from the batch so it can be edited. It becomes
+              unbilled.
+            </p>
+          )}
+          {!isPaid && adding && (
+            <AddSessions
+              batch={batch}
+              client={client}
+              project={onlyProject}
+              projects={projects}
+              unbilledSessions={props.unbilledSessions}
+              zone={zone}
+              now={now}
+              onAdd={(ids) =>
+                run(() => props.onAddToBatch(batch.id, ids).then(() => setAdding(false)))
+              }
+              onCancel={() => setAdding(false)}
+            />
+          )}
 
-        {paidBeforeBilled && (
-          <p className={styles.datesWarning} role="status">
-            {isPaid ? 'Paid' : 'Paid On'} ({formatDay(day(paidDay), zone)}) is before Billed On (
-            {formatDay(day(billedOn), zone)}). Check the dates, or go ahead if that’s right.
-          </p>
-        )}
-        {error && (
-          <p className={formStyles.error} role="alert">
-            {error}
-          </p>
-        )}
+          <div className={formStyles.row}>
+            <div className={formStyles.grow}>
+              <Field label="Reference">
+                <input value={reference} onChange={(e) => setReference(e.target.value)} />
+              </Field>
+            </div>
+            <Field label="Billed On">
+              <DateInput value={billedOn} onChange={setBilledOn} />
+            </Field>
+          </div>
+          <Field label="Note">
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
+          </Field>
+
+          {!isPaid && (
+            <div className={styles.paidRow}>
+              <Field label="Paid On">
+                <DateInput value={paidOn} onChange={setPaidOn} />
+              </Field>
+              {/* Same height as the date box, so the buttons sit centered on it. */}
+              {!adding && (
+                <div className={styles.paidActions}>
+                  <Button onClick={() => setAdding(true)}>Add Sessions</Button>
+                </div>
+              )}
+              <div className={`${styles.paidActions} ${styles.unbill}`}>
+                <DeleteAction
+                  kind="session"
+                  onError={setError}
+                  deletion={{
+                    allowed: true,
+                    question: 'Un-bill this batch? All its sessions become unbilled again.',
+                    onDelete: async () => {
+                      await props.onUnbillBatch(batch.id)
+                      props.onClose()
+                    },
+                  }}
+                  label="Un-bill Batch"
+                  confirmLabel="Un-bill"
+                  warning=""
+                />
+              </div>
+            </div>
+          )}
+
+          {paidBeforeBilled && (
+            <p className={styles.datesWarning} role="status">
+              {isPaid ? 'Paid' : 'Paid On'} ({formatDay(day(paidDay), zone)}) is before Billed On (
+              {formatDay(day(billedOn), zone)}). Check the dates, or go ahead if that’s right.
+            </p>
+          )}
+          {error && (
+            <p className={formStyles.error} role="alert">
+              {error}
+            </p>
+          )}
+        </div>
         {/* Mark Paid / Unpaid on the left, the dialog's own actions on the right. */}
         <div className={styles.dialogActions}>
           {isPaid ? (
