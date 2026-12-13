@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { filterSessions, NO_FILTER, parseSessionFilter, type SessionFilter } from '../src/filters'
+import {
+  filterSessions,
+  NO_FILTER,
+  parseSessionFilter,
+  resolveFilter,
+  type SessionFilter,
+} from '../src/filters'
 import { project, session } from './fixtures'
 
 const projects = [project({ id: 'p1', clientId: 'c1' }), project({ id: 'p2', clientId: 'c2' })]
@@ -64,5 +70,27 @@ describe('parseSessionFilter', () => {
     ]) {
       expect(parseSessionFilter(value)).toBeNull()
     }
+  })
+})
+
+describe('resolveFilter', () => {
+  const clients = [{ id: 'c1' }]
+  const list = [{ id: 'p1' }]
+
+  it('keeps a filter whose client or project exists', () => {
+    const byProject: SessionFilter = { scope: { kind: 'project', id: 'p1' }, billing: 'paid' }
+    const byClient: SessionFilter = { scope: { kind: 'client', id: 'c1' }, billing: 'all' }
+    expect(resolveFilter(byProject, clients, list)).toBe(byProject)
+    expect(resolveFilter(byClient, clients, list)).toBe(byClient)
+    expect(resolveFilter(NO_FILTER, [], [])).toBe(NO_FILTER)
+  })
+
+  it('shows all clients when the client or project is gone, keeping the billing filter', () => {
+    expect(
+      resolveFilter({ scope: { kind: 'project', id: 'gone' }, billing: 'unbilled' }, clients, list),
+    ).toEqual({ scope: { kind: 'all' }, billing: 'unbilled' })
+    expect(
+      resolveFilter({ scope: { kind: 'client', id: 'p1' }, billing: 'all' }, clients, list),
+    ).toEqual(NO_FILTER)
   })
 })

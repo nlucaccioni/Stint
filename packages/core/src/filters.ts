@@ -2,7 +2,7 @@
 // The Time tab's filters (SPEC.md §6 "Time tab"): which client or project, and
 // which billing state.
 import { billingStatus } from './billing'
-import type { BillingBatch, Project, Session } from './types'
+import type { BillingBatch, Client, Project, Session } from './types'
 
 export type ScopeFilter =
   { kind: 'all' } | { kind: 'client'; id: string } | { kind: 'project'; id: string }
@@ -31,13 +31,24 @@ export function parseSessionFilter(value: unknown): SessionFilter | null {
   if (!(BILLING_FILTERS as readonly unknown[]).includes(billing)) return null
   if (typeof scope !== 'object' || scope === null) return null
   const { kind, id } = scope as { kind?: unknown; id?: unknown }
-  const parsed: ScopeFilter | null =
-    kind === 'all'
-      ? { kind }
-      : (kind === 'client' || kind === 'project') && typeof id === 'string' && id !== ''
-        ? { kind, id }
-        : null
-  return parsed && { scope: parsed, billing: billing as BillingFilter }
+  const valid = billing as BillingFilter
+  if (kind === 'all') return { scope: { kind }, billing: valid }
+  if ((kind === 'client' || kind === 'project') && typeof id === 'string' && id !== '') {
+    return { scope: { kind, id }, billing: valid }
+  }
+  return null
+}
+
+/** The filter, showing all clients instead if its client or project no longer exists. */
+export function resolveFilter(
+  filter: SessionFilter,
+  clients: readonly Pick<Client, 'id'>[],
+  projects: readonly Pick<Project, 'id'>[],
+): SessionFilter {
+  const { scope } = filter
+  if (scope.kind === 'all') return filter
+  const exists = (scope.kind === 'client' ? clients : projects).some((x) => x.id === scope.id)
+  return exists ? filter : { ...filter, scope: NO_FILTER.scope }
 }
 
 export function filterSessions(

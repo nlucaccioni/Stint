@@ -93,28 +93,32 @@ export function BatchDialog(props: BatchDialogProps) {
   const paidBeforeBilled = isDate(paidDay) && isDate(billedOn) && paidDay < billedOn
 
   /**
+   * The details as typed. Billed On only if it changed: re-saving it would move
+   * the billed time to noon, in today's time zone.
+   */
+  function details(): BatchEdits {
+    return {
+      reference,
+      note,
+      ...(billedOn !== savedBilledOn ? { billedAt: day(billedOn) } : {}),
+    }
+  }
+
+  /**
    * Mark Paid / Mark Unpaid finish with the batch, so they close the dialog. They
-   * save any other details changed before the click, so nothing typed is lost;
-   * untouched ones are left as stored (re-saving Billed On would move the billed
-   * time to noon, in today's time zone).
+   * save the details too, so nothing typed before the click is lost. (A function,
+   * so a bad Paid On date is reported by run like any other error.)
    */
   function setPaid(paidAt: () => number | null) {
     void run(async () => {
-      await props.onUpdateBatch(batch.id, {
-        ...(reference !== batch.reference ? { reference } : {}),
-        ...(note !== batch.note ? { note } : {}),
-        ...(billedOn !== savedBilledOn ? { billedAt: day(billedOn) } : {}),
-        paidAt: paidAt(),
-      })
+      await props.onUpdateBatch(batch.id, { ...details(), paidAt: paidAt() })
       props.onClose()
     })
   }
 
   function save(e: FormEvent) {
     e.preventDefault()
-    void run(() =>
-      props.onUpdateBatch(batch.id, { reference, note, billedAt: day(billedOn) }).then(() => {}),
-    )
+    void run(() => props.onUpdateBatch(batch.id, details()).then(() => {}))
   }
 
   return (

@@ -41,6 +41,7 @@ import {
   validatePreferences,
   withoutFavorites,
   toggle,
+  BILLING_FILTERS,
   type BillingBatch,
   type ChangeContext,
   type Preferences,
@@ -188,7 +189,7 @@ const sessionFilter = z.strictObject({
     z.strictObject({ kind: z.literal('client'), id }),
     z.strictObject({ kind: z.literal('project'), id }),
   ]),
-  billing: z.enum(['all', 'billable', 'nonBillable', 'unbilled', 'billed', 'paid']),
+  billing: z.enum(BILLING_FILTERS),
 })
 const sessionIdList = z.array(id).min(1).max(10_000)
 const bulkEdits = z.strictObject({ billable: z.boolean().optional(), projectId: id.optional() })

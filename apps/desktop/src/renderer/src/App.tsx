@@ -3,6 +3,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import {
   ALL_TIME_RANGE,
   NO_FILTER,
+  resolveFilter,
   resolveRange,
   resolveTimeSelection,
   toTimeSelection,
@@ -79,7 +80,8 @@ export function App() {
     period: 'week',
     offset: 0,
   })
-  const [timeFilter, setTimeFilter] = useState<SessionFilter>(NO_FILTER)
+  const [storedTimeFilter, setTimeFilter] = useState<SessionFilter>(NO_FILTER)
+  const timeFilter = resolveFilter(storedTimeFilter, catalog.clients, catalog.projects)
   const timeRange = resolveTimeSelection(timeSelection, now, zone, weekStartsOn)
   /** "Show Time" shortcuts: the Time tab, filtered to a client or project. */
   function showTime(scope: ScopeFilter, selection: TimeSelection, billing: BillingFilter = 'all') {
@@ -89,15 +91,15 @@ export function App() {
   }
   const sessions = useSessions(timeRange)
   const [editing, setEditing] = useState<Editing>(null)
-  // Add Time starts on the Time tab's filtered project, or its filtered client's
-  // first active one; null (none chosen) if that client has no active project.
+  // Add Time starts on the first active project the Time tab's filter shows; none
+  // if it shows no active project.
   const timeScope = timeFilter.scope
-  const addProjectId =
-    timeScope.kind === 'project'
-      ? timeScope.id
-      : timeScope.kind === 'client'
-        ? (catalog.projects.find((p) => p.clientId === timeScope.id && !p.archived)?.id ?? null)
-        : undefined
+  const addProjectId = catalog.projects.find(
+    (p) =>
+      !p.archived &&
+      (timeScope.kind === 'all' ||
+        (timeScope.kind === 'client' ? p.clientId : p.id) === timeScope.id),
+  )?.id
 
   const [totalsSelection, setTotalsSelection] = useState<RangeSelection>({
     kind: 'preset',
@@ -106,15 +108,7 @@ export function App() {
   const totalsRange = resolveRange(totalsSelection, now, zone, weekStartsOn)
   const totalsSessions = useSessions(totalsRange)
   const [storedTotalsFilter, setTotalsFilter] = useStoredFilter('stint.totalsFilter')
-  // A remembered client or project that has since been deleted: show everything.
-  const totalsScope = storedTotalsFilter.scope
-  const totalsFilter: SessionFilter =
-    totalsScope.kind === 'all' ||
-    (totalsScope.kind === 'client' ? catalog.clients : catalog.projects).some(
-      (item) => item.id === totalsScope.id,
-    )
-      ? storedTotalsFilter
-      : { ...storedTotalsFilter, scope: { kind: 'all' } }
+  const totalsFilter = resolveFilter(storedTotalsFilter, catalog.clients, catalog.projects)
   const allSessions = useSessions(ALL_TIME_RANGE)
   const collapsedClients = useCollapsedClients()
 

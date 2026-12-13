@@ -2,18 +2,28 @@
 // The Client/Project and Billing dropdowns, shared by the Time and Totals tabs
 // (SPEC.md §6 "Time tab").
 import { useMemo } from 'react'
-import type { BillingFilter, Client, Project, SessionFilter } from '@stint/core'
+import {
+  BILLING_FILTERS,
+  type BillingFilter,
+  type Client,
+  type Project,
+  type SessionFilter,
+} from '@stint/core'
 import { Select, type SelectOption } from './Select'
 import styles from './SessionFilterSelects.module.css'
 
-const BILLING_OPTIONS: SelectOption<BillingFilter>[] = [
-  { value: 'all', label: 'All Billing' },
-  { value: 'billable', label: 'Billable' },
-  { value: 'nonBillable', label: 'Non-Billable' },
-  { value: 'unbilled', label: 'Unbilled' },
-  { value: 'billed', label: 'Billed' },
-  { value: 'paid', label: 'Paid' },
-]
+const BILLING_LABELS: Record<BillingFilter, string> = {
+  all: 'All Billing',
+  billable: 'Billable',
+  nonBillable: 'Non-Billable',
+  unbilled: 'Unbilled',
+  billed: 'Billed',
+  paid: 'Paid',
+}
+const BILLING_OPTIONS: SelectOption<BillingFilter>[] = BILLING_FILTERS.map((value) => ({
+  value,
+  label: BILLING_LABELS[value],
+}))
 
 export interface SessionFilterSelectsProps {
   filter: SessionFilter
