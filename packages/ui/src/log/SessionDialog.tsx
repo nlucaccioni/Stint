@@ -49,6 +49,11 @@ export interface SessionDialogProps {
   zone: string
   /** Default date for a new entry ("2026-03-10"). */
   defaultDate: string
+  /**
+   * Project a new entry starts on (the Time tab's filter). null: the filter has
+   * no project that can take time, so none is chosen. Omit for the first project.
+   */
+  defaultProjectId?: string | null
   checkOverlaps: (query: OverlapCheck) => Promise<Session[]>
   onCreate: (values: NewSessionValues) => Promise<unknown>
   onUpdate: (id: string, edits: SessionEdits) => Promise<unknown>
@@ -138,7 +143,13 @@ function EditableSession(props: SessionDialogProps) {
   const end = session?.endedAt != null ? toLocalParts(session.endedAt, zone) : null
 
   const startable = projects.filter((p) => !p.archived || p.id === session?.projectId)
-  const [projectId, setProjectId] = useState(session?.projectId ?? startable[0]?.id ?? '')
+  const [projectId, setProjectId] = useState(
+    session?.projectId ??
+      (props.defaultProjectId === undefined
+        ? startable[0]?.id
+        : startable.find((p) => p.id === props.defaultProjectId)?.id) ??
+      '',
+  )
   const [date, setDate] = useState(start?.date ?? props.defaultDate)
   const [startTime, setStartTime] = useState(start?.time ?? '09:00')
   const [endTime, setEndTime] = useState(end?.time ?? '10:00')
@@ -244,6 +255,7 @@ function EditableSession(props: SessionDialogProps) {
         <Field label="Project">
           <Select
             value={projectId}
+            placeholder="Choose a Project"
             onChange={pickProject}
             options={clients.flatMap((client) =>
               startable

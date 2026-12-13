@@ -34,6 +34,8 @@ export interface SelectProps<T extends string | number> {
   disabled?: boolean
   /** "sm": as tall as a Button, for toolbars and headings. */
   size?: 'md' | 'sm'
+  /** Shown, muted, while no option is chosen. */
+  placeholder?: string
 }
 
 export function Select<T extends string | number>(props: SelectProps<T>) {
@@ -98,7 +100,7 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
       >
         <span className={styles.value}>
           {selected?.color && <Dot color={selected.color} />}
-          {selected?.label ?? ''}
+          {selected?.label ?? <span className={styles.placeholder}>{props.placeholder}</span>}
         </span>
         <ChevronDown className={styles.chevron} aria-hidden />
       </button>

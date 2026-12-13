@@ -38,6 +38,7 @@ import { TitleBar } from './TitleBar'
 import { useBilling } from './useBilling'
 import { useCatalog } from './useCatalog'
 import { useCollapsedClients } from './useCollapsedClients'
+import { useStoredFilter } from './useStoredFilter'
 import { useIdle } from './useIdle'
 import { usePreferences } from './usePreferences'
 import { useSessions } from './useSessions'
@@ -88,6 +89,15 @@ export function App() {
   }
   const sessions = useSessions(timeRange)
   const [editing, setEditing] = useState<Editing>(null)
+  // Add Time starts on the Time tab's filtered project, or its filtered client's
+  // first active one; null (none chosen) if that client has no active project.
+  const timeScope = timeFilter.scope
+  const addProjectId =
+    timeScope.kind === 'project'
+      ? timeScope.id
+      : timeScope.kind === 'client'
+        ? (catalog.projects.find((p) => p.clientId === timeScope.id && !p.archived)?.id ?? null)
+        : undefined
 
   const [totalsSelection, setTotalsSelection] = useState<RangeSelection>({
     kind: 'preset',
@@ -95,7 +105,16 @@ export function App() {
   })
   const totalsRange = resolveRange(totalsSelection, now, zone, weekStartsOn)
   const totalsSessions = useSessions(totalsRange)
-  const [totalsFilter, setTotalsFilter] = useState<SessionFilter>(NO_FILTER)
+  const [storedTotalsFilter, setTotalsFilter] = useStoredFilter('stint.totalsFilter')
+  // A remembered client or project that has since been deleted: show everything.
+  const totalsScope = storedTotalsFilter.scope
+  const totalsFilter: SessionFilter =
+    totalsScope.kind === 'all' ||
+    (totalsScope.kind === 'client' ? catalog.clients : catalog.projects).some(
+      (item) => item.id === totalsScope.id,
+    )
+      ? storedTotalsFilter
+      : { ...storedTotalsFilter, scope: { kind: 'all' } }
   const allSessions = useSessions(ALL_TIME_RANGE)
   const collapsedClients = useCollapsedClients()
 
@@ -292,6 +311,7 @@ export function App() {
             clients={catalog.clients}
             zone={zone}
             defaultDate={toLocalParts(now, zone).date}
+            defaultProjectId={addProjectId}
             checkOverlaps={api.findOverlaps}
             onCreate={api.createSession}
             onUpdate={api.updateSession}

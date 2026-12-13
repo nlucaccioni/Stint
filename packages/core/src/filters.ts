@@ -7,7 +7,15 @@ import type { BillingBatch, Project, Session } from './types'
 export type ScopeFilter =
   { kind: 'all' } | { kind: 'client'; id: string } | { kind: 'project'; id: string }
 
-export type BillingFilter = 'all' | 'billable' | 'nonBillable' | 'unbilled' | 'billed' | 'paid'
+export const BILLING_FILTERS = [
+  'all',
+  'billable',
+  'nonBillable',
+  'unbilled',
+  'billed',
+  'paid',
+] as const
+export type BillingFilter = (typeof BILLING_FILTERS)[number]
 
 export interface SessionFilter {
   scope: ScopeFilter
@@ -15,6 +23,22 @@ export interface SessionFilter {
 }
 
 export const NO_FILTER: SessionFilter = { scope: { kind: 'all' }, billing: 'all' }
+
+/** A filter read back from storage, or null if it isn't one. */
+export function parseSessionFilter(value: unknown): SessionFilter | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { scope, billing } = value as { scope?: unknown; billing?: unknown }
+  if (!(BILLING_FILTERS as readonly unknown[]).includes(billing)) return null
+  if (typeof scope !== 'object' || scope === null) return null
+  const { kind, id } = scope as { kind?: unknown; id?: unknown }
+  const parsed: ScopeFilter | null =
+    kind === 'all'
+      ? { kind }
+      : (kind === 'client' || kind === 'project') && typeof id === 'string' && id !== ''
+        ? { kind, id }
+        : null
+  return parsed && { scope: parsed, billing: billing as BillingFilter }
+}
 
 export function filterSessions(
   sessions: readonly Session[],

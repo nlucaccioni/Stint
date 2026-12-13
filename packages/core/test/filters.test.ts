@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { filterSessions, NO_FILTER, type SessionFilter } from '../src/filters'
+import { filterSessions, NO_FILTER, parseSessionFilter, type SessionFilter } from '../src/filters'
 import { project, session } from './fixtures'
 
 const projects = [project({ id: 'p1', clientId: 'c1' }), project({ id: 'p2', clientId: 'c2' })]
@@ -33,5 +33,36 @@ describe('filterSessions', () => {
     expect(ids({ billing: 'unbilled' })).toEqual(['billable', 'non'])
     expect(ids({ billing: 'billed' })).toEqual(['billed'])
     expect(ids({ billing: 'paid' })).toEqual(['paid'])
+  })
+})
+
+describe('parseSessionFilter', () => {
+  it('reads back a stored filter', () => {
+    const filter: SessionFilter = { scope: { kind: 'project', id: 'p1' }, billing: 'unbilled' }
+    expect(parseSessionFilter(JSON.parse(JSON.stringify(filter)))).toEqual(filter)
+    expect(parseSessionFilter(NO_FILTER)).toEqual(NO_FILTER)
+  })
+
+  it('drops anything extra', () => {
+    expect(
+      parseSessionFilter({ scope: { kind: 'all', id: 'x' }, billing: 'paid', more: 1 }),
+    ).toEqual({
+      scope: { kind: 'all' },
+      billing: 'paid',
+    })
+  })
+
+  it('refuses what is not a filter', () => {
+    for (const value of [
+      null,
+      'unbilled',
+      { billing: 'unbilled' },
+      { scope: { kind: 'all' }, billing: 'overdue' },
+      { scope: { kind: 'client' }, billing: 'all' },
+      { scope: { kind: 'project', id: '' }, billing: 'all' },
+      { scope: { kind: 'team', id: 't1' }, billing: 'all' },
+    ]) {
+      expect(parseSessionFilter(value)).toBeNull()
+    }
   })
 })

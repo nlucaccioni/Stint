@@ -48,6 +48,10 @@
   white-space: nowrap;
 }
 
+.placeholder {
+  color: var(--color-text-tertiary);
+}
+
 .label {
   min-width: 0;
   overflow: hidden;

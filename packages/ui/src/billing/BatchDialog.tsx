@@ -73,7 +73,8 @@ export function BatchDialog(props: BatchDialogProps) {
 
   const [reference, setReference] = useState(batch.reference)
   const [note, setNote] = useState(batch.note)
-  const [billedOn, setBilledOn] = useState(toLocalParts(batch.billedAt, zone).date)
+  const savedBilledOn = toLocalParts(batch.billedAt, zone).date
+  const [billedOn, setBilledOn] = useState(savedBilledOn)
   const [paidOn, setPaidOn] = useState(today)
   const [unlocking, setUnlocking] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -90,6 +91,24 @@ export function BatchDialog(props: BatchDialogProps) {
   const paidDay = isPaid ? toLocalParts(batch.paidAt!, zone).date : paidOn
   const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
   const paidBeforeBilled = isDate(paidDay) && isDate(billedOn) && paidDay < billedOn
+
+  /**
+   * Mark Paid / Mark Unpaid finish with the batch, so they close the dialog. They
+   * save any other details changed before the click, so nothing typed is lost;
+   * untouched ones are left as stored (re-saving Billed On would move the billed
+   * time to noon, in today's time zone).
+   */
+  function setPaid(paidAt: () => number | null) {
+    void run(async () => {
+      await props.onUpdateBatch(batch.id, {
+        ...(reference !== batch.reference ? { reference } : {}),
+        ...(note !== batch.note ? { note } : {}),
+        ...(billedOn !== savedBilledOn ? { billedAt: day(billedOn) } : {}),
+        paidAt: paidAt(),
+      })
+      props.onClose()
+    })
+  }
 
   function save(e: FormEvent) {
     e.preventDefault()
@@ -276,21 +295,9 @@ export function BatchDialog(props: BatchDialogProps) {
         {/* Mark Paid / Unpaid on the left, the dialog's own actions on the right. */}
         <div className={styles.dialogActions}>
           {isPaid ? (
-            <Button
-              onClick={() =>
-                void run(() => props.onUpdateBatch(batch.id, { paidAt: null }).then(() => {}))
-              }
-            >
-              Mark Unpaid
-            </Button>
+            <Button onClick={() => setPaid(() => null)}>Mark Unpaid</Button>
           ) : (
-            <Button
-              onClick={() =>
-                void run(() =>
-                  props.onUpdateBatch(batch.id, { paidAt: day(paidOn) }).then(() => {}),
-                )
-              }
-            >
+            <Button onClick={() => setPaid(() => day(paidOn))}>
               {paidBeforeBilled ? 'Mark Paid Anyway' : 'Mark Paid'}
             </Button>
           )}
