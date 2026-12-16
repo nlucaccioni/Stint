@@ -28,6 +28,8 @@ import {
 import type { HotkeyAction, Platform } from '../shared/hotkeys'
 import { createApiHandlers, type ApiHandlers } from './api'
 import { installAppMenu, popUpAppMenu } from './app-menu'
+import { BACKUPS_FOLDER, RESTORE_FILE, createBackupService, type BackupService } from './backups'
+import { removeDatabaseFiles } from './db/backup'
 import { openDatabase, transaction, type Db } from './db/connection'
 import { getClient } from './db/clients'
 import { getPreferences } from './db/preferences'
@@ -70,6 +72,7 @@ let db: Db | null = null
 let pendingIdle: IdleAway | null = null
 let tray: TrayHandle | null = null
 let localApi: LocalApiController | null = null
+let backups: BackupService | null = null
 /** Set when the user really quits (tray "Quit", Cmd+Q). Until then, closing hides. */
 let quitting = false
 /** Shows the Windows "still running in the tray" notice once; set up after startup. */
@@ -354,7 +357,11 @@ void app.whenReady().then(() => {
   try {
     const dataDir = app.getPath('userData')
     const device = loadDeviceSettings(dataDir)
-    db = openDatabase(join(dataDir, 'stint.db'))
+    const dbPath = join(dataDir, 'stint.db')
+    // A backup chosen for restoring but never swapped in (cancelled, or Stint quit).
+    removeDatabaseFiles(join(dataDir, RESTORE_FILE))
+    db = openDatabase(dbPath, { backupDir: join(dataDir, BACKUPS_FOLDER) })
+    backups = createBackupService({ db, dbPath, dataDir, window: () => mainWindow })
     if (!app.isPackaged) console.log(`[stint] data: ${dataDir}  device: ${device.deviceId}`)
 
     // A timer still running now is one Stint didn't get to stop on the way out (a
@@ -414,6 +421,7 @@ void app.whenReady().then(() => {
       },
       saveFile,
       revealFile: (path) => shell.showItemInFolder(path),
+      backups,
       pendingIdle: { get: () => pendingIdle, clear: () => setPendingIdle(null) },
       hotkeys,
       loginItem: {
@@ -510,6 +518,8 @@ app.on('will-quit', () => {
   void localApi?.stop()
   db?.close()
   db = null
+  // Restoring a backup: now that the database is closed, put the backup in its place.
+  backups?.finishPendingRestore()
 })
 
 // Stint lives in the tray / menu bar, so it keeps running with no windows open.

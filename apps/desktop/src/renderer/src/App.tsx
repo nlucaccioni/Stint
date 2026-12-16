@@ -35,6 +35,7 @@ import { OverlayScrollbar } from './OverlayScrollbar'
 import { ShortcutSettings } from './ShortcutSettings'
 import { KeypadSettings } from './KeypadSettings'
 import { SystemSettings } from './SystemSettings'
+import { BackupSettings } from './BackupSettings'
 import { TitleBar } from './TitleBar'
 import { useBilling } from './useBilling'
 import { useCatalog } from './useCatalog'
@@ -292,6 +293,7 @@ export function App() {
                     <ShortcutSettings platform={info.platform} />
                     <KeypadSettings />
                     <SystemSettings />
+                    <BackupSettings />
                   </div>
                 )}
               </>

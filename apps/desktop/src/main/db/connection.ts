@@ -3,19 +3,28 @@
 // with Electron). Calls are synchronous: simple to reason about, and fast because
 // the database is a local file.
 import { DatabaseSync } from 'node:sqlite'
-import { migrations } from './migrations'
+import { writeAutomaticBackup } from './backup'
+import { migrations as allMigrations } from './migrations'
 
 export type Db = DatabaseSync
 
+export interface OpenOptions {
+  /** Back up an existing database here before migrating it (SPEC.md §6 Backups). */
+  backupDir?: string
+  now?: number
+  /** Tests only: pretend the app has just these migrations (an older version). */
+  migrations?: readonly string[]
+}
+
 /** Open (or create) the database at `path` and bring its schema up to date. Use ':memory:' in tests. */
-export function openDatabase(path: string): Db {
+export function openDatabase(path: string, options: OpenOptions = {}): Db {
   const db = new DatabaseSync(path)
   try {
     // WAL: writes don't block reads and a crash can't corrupt the file.
     db.exec('PRAGMA journal_mode = WAL')
     db.exec('PRAGMA synchronous = NORMAL')
     db.exec('PRAGMA busy_timeout = 5000')
-    migrate(db)
+    migrate(db, options)
     return db
   } catch (error) {
     db.close()
@@ -28,13 +37,31 @@ export function schemaVersion(db: Db): number {
   return row.user_version
 }
 
-function migrate(db: Db): void {
+function migrate(db: Db, options: OpenOptions): void {
+  const migrations = options.migrations ?? allMigrations
   const current = schemaVersion(db)
   if (current > migrations.length) {
     // Opened by a newer version of Stint; don't risk writing to a schema we don't know.
     throw new Error(
       `Database schema v${current} is newer than this app supports (v${migrations.length}). Update Stint.`,
     )
+  }
+  // An update is about to change how existing data is stored: keep a copy of it
+  // as it was first. If that fails, stop here and leave the data untouched.
+  if (current > 0 && current < migrations.length && options.backupDir) {
+    try {
+      writeAutomaticBackup(
+        db,
+        options.backupDir,
+        `before-update-v${current}-`,
+        options.now ?? Date.now(),
+      )
+    } catch (error) {
+      throw new Error(
+        `Stint couldn’t back up your data before updating it, so it left the data unchanged. ${String(error)}`,
+        { cause: error },
+      )
+    }
   }
   for (let version = current + 1; version <= migrations.length; version++) {
     transaction(db, () => {

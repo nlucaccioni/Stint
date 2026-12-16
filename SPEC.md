@@ -226,6 +226,24 @@ All editing is allowed on unbilled sessions:
   - Batches made before this setting existed rounded each session and keep doing so.
   - The setting is the default for new batches. Create Batch can change it for one batch (the rounding line in its summary opens the same three fields, with "Use Default" to go back); this never changes the setting.
 
+### Backups
+
+A backup is one SQLite file holding everything in the database: clients, projects, sessions, billing batches and synced preferences. Device-local settings (shortcuts, Keypad connection, window position) and per-device view state aren't included.
+
+- **Made with** SQLite's `VACUUM INTO`, which writes a complete, consistent copy while Stint runs (including changes still in the write-ahead log). It's written to a temporary file next to the destination and renamed into place, so a failed backup never leaves a half-written file or replaces a good one.
+- **A running timer** is saved as stopped at the moment of the backup, so restoring never brings back a timer that's been "running" since then. (A backup whose running session started after that moment drops it, like a leftover timer in §6 Timers.)
+- **Automatic, before updates:** when Stint opens a database whose schema is older than the app's, it backs it up before running the migrations, to `Backups/before-update-v{old}-{date-time}.db` in the app data folder. If that backup fails, Stint doesn't migrate: it shows the error and quits, leaving the data untouched. New (empty) databases aren't backed up.
+- **Back Up…** (Settings → Backups): a Save dialog (starting in Documents, named `Stint Backup {date}.db`), then "Backed up to {file}" with Show in Folder.
+- **Restore…** (Settings → Backups): an Open dialog, then Stint checks the file before anything changes:
+  - It copies the file (and its `-wal` file, if there's one beside it, so a hand-made copy of the data folder works too) into the app data folder and opens the copy, never the original.
+  - The copy must pass SQLite's quick check, have Stint's tables, and have a schema version Stint knows. A newer one is refused: "This backup is from a newer version of Stint. Update Stint, then restore it." Anything else unusable: "This file isn't a Stint backup, or it's damaged."
+  - A running session in the copy is ended at the file's modified time (backups from Back Up… have none).
+  - Then a confirmation: "Restore Backup?" / "This replaces all of Stint's data with the backup, last changed {date and time}: {n} clients, {n} projects, {n} sessions. Your current data is backed up first, so you can undo this by restoring that. Stint restarts to finish." / Cancel, Restore Backup. A running timer is stopped first.
+  - Restoring backs up the current data to `Backups/before-restore-{date-time}.db`, then Stint quits, swaps the files after closing the database, and starts again. An older backup is brought up to date by the usual migrations when it opens.
+- **Show Automatic Backups** opens the `Backups` folder.
+- Stint keeps the 5 newest backups of each kind (before update, before restore) in `Backups` and deletes older ones. Backups saved with Back Up… are never touched.
+- Sync (Phase 5) will need rules for restoring on a synced device; until then a restore only affects this computer.
+
 ### Deleting clients and projects
 
 - Clients and projects can be deleted from their ⋯ menu, with a confirmation. If there is recorded time, the confirmation says how much and that its sessions will be deleted too (soft delete, like everything else).
@@ -348,6 +366,7 @@ The C# plugin should stay small. Include clear comments, since the owner is new 
 - Web app in `apps/web` reuses `packages/ui` and `packages/core`, built as a responsive PWA: installable to the home screen, offline app shell, notifications (e.g. long-running timer).
 - Desktop is the fully offline machine; the PWA is a usually-online companion.
 - Backend choice is deferred; do not couple core logic to any specific provider.
+- Restoring a backup (§6 Backups) on a synced device must be decided then: for example, restored records win only on this device, or a restore asks whether to replace the synced data.
 
 ---
 
@@ -368,6 +387,7 @@ The C# plugin should stay small. Include clear comments, since the owner is new 
 2. **Tray/menu bar + global hotkeys** — favorites, stop, quick switcher.
 3. **Billing batches** — create, lock, unlock, mark paid, billing views, `billedRateCents`.
 4. **Local API + MX Keypad plugin** — WebSocket server, `docs/protocol.md`, C# plugin with the actions above.
+   - **Backups** (added after Phase 4): automatic backups before migrations, Back Up… and Restore… (§6 Backups). Ships before the next schema change.
 5. **Accounts + sync.**
 6. **PWA web app.**
 

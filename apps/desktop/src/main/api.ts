@@ -3,6 +3,7 @@
 // so they're treated as untrusted: zod checks their shape first, then core
 // checks the business rules. These are plain functions (no Electron), so they can
 // be tested directly against an in-memory database.
+import { basename } from 'node:path'
 import { z } from 'zod'
 import {
   ALL_TIME_RANGE,
@@ -51,6 +52,7 @@ import {
 import type {
   AppInfo,
   ApiMethod,
+  BackupSummary,
   HotkeyState,
   IdleAway,
   LaunchAtLogin,
@@ -110,6 +112,17 @@ export interface ApiDeps {
     reset: () => HotkeyState
     setPaused: (paused: boolean) => HotkeyState
   }
+  /** Backing up and restoring the database (see main/backups.ts). */
+  backups?: {
+    /** Ask where to save and write a backup there. Returns its path, or null if cancelled. */
+    backUp: () => Promise<string | null>
+    /** Ask which backup to restore and check it; null if cancelled. */
+    choose: () => Promise<BackupSummary | null>
+    /** Back up the current data, then quit and restart with the chosen backup. */
+    restore: () => void
+    cancel: () => void
+    showFolder: () => void
+  }
   /** Start Stint when the user logs in (an OS setting for this machine). */
   loginItem?: { get: () => LaunchAtLogin; set: (enabled: boolean) => void }
   /** The Local API the Keypad plugin connects to (see main/local-api). */
@@ -134,7 +147,8 @@ export interface ApiDeps {
 }
 
 /** Handlers that wait on something outside Stint (e.g. a save dialog). */
-type AsyncMethod = 'exportCsv' | 'pickScreenColor' | 'setLocalApi'
+type AsyncMethod =
+  'exportCsv' | 'pickScreenColor' | 'setLocalApi' | 'backUp' | 'chooseBackupToRestore'
 
 /**
  * Each handler takes raw arguments and returns the value (or throws). Most are
@@ -275,6 +289,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
   const { db } = deps
   // Only the file Stint itself just exported can be revealed, never a path from the UI.
   let lastExportPath: string | null = null
+  let lastBackupPath: string | null = null
   const ctx = (): ChangeContext => ({ now: (deps.now ?? Date.now)(), deviceId: deps.deviceId })
 
   function existingBatch(batchId: string) {
@@ -295,6 +310,11 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
   function hotkeys() {
     if (!deps.hotkeys) throw new Error('Shortcuts are not available.')
     return deps.hotkeys
+  }
+
+  function backups() {
+    if (!deps.backups) throw new Error('Backups are not available.')
+    return deps.backups
   }
 
   function localApi() {
@@ -664,6 +684,39 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     pauseHotkeys: (...args) => {
       const [paused] = z.tuple([z.boolean()]).parse(args)
       return hotkeys().setPaused(paused)
+    },
+
+    backUp: async (...args) => {
+      z.tuple([]).parse(args)
+      const path = await backups().backUp()
+      if (path === null) return { saved: false, fileName: null }
+      lastBackupPath = path
+      return { saved: true, fileName: basename(path) }
+    },
+
+    showBackupFile: (...args) => {
+      z.tuple([]).parse(args)
+      if (lastBackupPath) deps.revealFile?.(lastBackupPath)
+    },
+
+    showAutomaticBackups: (...args) => {
+      z.tuple([]).parse(args)
+      backups().showFolder()
+    },
+
+    chooseBackupToRestore: async (...args) => {
+      z.tuple([]).parse(args)
+      return backups().choose()
+    },
+
+    restoreBackup: (...args) => {
+      z.tuple([]).parse(args)
+      backups().restore()
+    },
+
+    cancelRestore: (...args) => {
+      z.tuple([]).parse(args)
+      backups().cancel()
     },
 
     getLaunchAtLogin: () => deps.loginItem?.get() ?? { enabled: false, available: false },

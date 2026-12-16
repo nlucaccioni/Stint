@@ -24,6 +24,10 @@ export type StintErrorCode =
   | 'batch-paid'
   | 'not-eligible'
   | 'not-locked'
+  | 'backup-failed'
+  | 'not-a-backup'
+  | 'backup-too-new'
+  | 'no-backup'
 
 /** An action was rejected by a business rule. `code` is stable; `message` is for humans. */
 export class StintError extends Error {

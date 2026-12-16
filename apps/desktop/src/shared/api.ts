@@ -50,6 +50,21 @@ export interface LaunchAtLogin {
   available: boolean
 }
 
+/** What's in a backup file, shown before restoring it (SPEC.md §6 Backups). */
+export interface BackupSummary {
+  clients: number
+  projects: number
+  sessions: number
+  /** The newest change in it (UTC epoch ms), or null if it has no records. */
+  lastChangedAt: number | null
+}
+
+export interface BackupResult {
+  saved: boolean
+  /** The backup's file name (not its path), when saved. */
+  fileName: string | null
+}
+
 /** The Local API that the Keypad plugin connects to (main/local-api). */
 export interface LocalApiStatus {
   enabled: boolean
@@ -192,6 +207,22 @@ export interface StintApi {
   getLaunchAtLogin(): Promise<LaunchAtLogin>
   setLaunchAtLogin(enabled: boolean): Promise<LaunchAtLogin>
 
+  /** Ask where to save, then write a backup of all of Stint's data there. */
+  backUp(): Promise<BackupResult>
+  /** Show the most recent backup from backUp in Finder / Explorer. */
+  showBackupFile(): Promise<void>
+  /** Open the folder of automatic backups (before updates and restores). */
+  showAutomaticBackups(): Promise<void>
+  /**
+   * Ask which backup to restore and check it. Resolves with what's in it (null if
+   * cancelled); nothing changes until restoreBackup.
+   */
+  chooseBackupToRestore(): Promise<BackupSummary | null>
+  /** Replace Stint's data with the chosen backup (current data is backed up first), then restart. */
+  restoreBackup(): Promise<void>
+  /** Forget the chosen backup without restoring it. */
+  cancelRestore(): Promise<void>
+
   getLocalApi(): Promise<LocalApiStatus>
   /** Turn the Local API on or off, or move it to another port. */
   setLocalApi(edits: { enabled?: boolean; port?: number }): Promise<LocalApiStatus>
@@ -274,6 +305,12 @@ export const apiMethods = [
   'pauseHotkeys',
   'getLaunchAtLogin',
   'setLaunchAtLogin',
+  'backUp',
+  'showBackupFile',
+  'showAutomaticBackups',
+  'chooseBackupToRestore',
+  'restoreBackup',
+  'cancelRestore',
   'getLocalApi',
   'setLocalApi',
   'regenerateLocalApiToken',
