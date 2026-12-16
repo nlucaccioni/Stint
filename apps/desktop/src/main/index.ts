@@ -28,9 +28,9 @@ import {
 import type { HotkeyAction, Platform } from '../shared/hotkeys'
 import { createApiHandlers, type ApiHandlers } from './api'
 import { installAppMenu, popUpAppMenu } from './app-menu'
-import { BACKUPS_FOLDER, RESTORE_FILE, createBackupService, type BackupService } from './backups'
-import { removeDatabaseFiles } from './db/backup'
+import { BACKUPS_FOLDER, applyPendingRestore, createBackupService } from './backups'
 import { openDatabase, transaction, type Db } from './db/connection'
+import { askSavePath } from './dialogs'
 import { getClient } from './db/clients'
 import { getPreferences } from './db/preferences'
 import { getProject } from './db/projects'
@@ -72,7 +72,6 @@ let db: Db | null = null
 let pendingIdle: IdleAway | null = null
 let tray: TrayHandle | null = null
 let localApi: LocalApiController | null = null
-let backups: BackupService | null = null
 /** Set when the user really quits (tray "Quit", Cmd+Q). Until then, closing hides. */
 let quitting = false
 /** Shows the Windows "still running in the tray" notice once; set up after startup. */
@@ -147,16 +146,12 @@ function createMainWindow(): BrowserWindow {
 
 /** Native "Save as" dialog (starting in Documents), then write the file. */
 async function saveFile(suggestedName: string, contents: string): Promise<string | null> {
-  const options = {
+  const path = await askSavePath(mainWindow, {
     defaultPath: join(app.getPath('documents'), suggestedName),
     filters: [{ name: 'CSV', extensions: ['csv'] }],
-  }
-  const result = mainWindow
-    ? await dialog.showSaveDialog(mainWindow, options)
-    : await dialog.showSaveDialog(options)
-  if (result.canceled || !result.filePath) return null
-  await writeFile(result.filePath, contents, 'utf8')
-  return result.filePath
+  })
+  if (path !== null) await writeFile(path, contents, 'utf8')
+  return path
 }
 
 function setPendingIdle(away: IdleAway | null): void {
@@ -358,10 +353,10 @@ void app.whenReady().then(() => {
     const dataDir = app.getPath('userData')
     const device = loadDeviceSettings(dataDir)
     const dbPath = join(dataDir, 'stint.db')
-    // A backup chosen for restoring but never swapped in (cancelled, or Stint quit).
-    removeDatabaseFiles(join(dataDir, RESTORE_FILE))
-    db = openDatabase(dbPath, { backupDir: join(dataDir, BACKUPS_FOLDER) })
-    backups = createBackupService({ db, dbPath, dataDir, window: () => mainWindow })
+    applyPendingRestore(dataDir, dbPath)
+    // Read before anything writes a new one: when Stint was last known running.
+    const lastAliveAt = readHeartbeat(dataDir)
+    db = openDatabase(dbPath, { backup: { dir: join(dataDir, BACKUPS_FOLDER), lastAliveAt } })
     if (!app.isPackaged) console.log(`[stint] data: ${dataDir}  device: ${device.deviceId}`)
 
     // A timer still running now is one Stint didn't get to stop on the way out (a
@@ -370,7 +365,7 @@ void app.whenReady().then(() => {
     transaction(leftoverDb, () =>
       applySessionChanges(
         leftoverDb,
-        stopLeftover(getRunningSession(leftoverDb), readHeartbeat(dataDir), {
+        stopLeftover(getRunningSession(leftoverDb), lastAliveAt, {
           now: Date.now(),
           deviceId: device.deviceId,
         }),
@@ -421,7 +416,7 @@ void app.whenReady().then(() => {
       },
       saveFile,
       revealFile: (path) => shell.showItemInFolder(path),
-      backups,
+      backups: createBackupService({ db, dataDir, window: () => mainWindow }),
       pendingIdle: { get: () => pendingIdle, clear: () => setPendingIdle(null) },
       hotkeys,
       loginItem: {
@@ -518,8 +513,6 @@ app.on('will-quit', () => {
   void localApi?.stop()
   db?.close()
   db = null
-  // Restoring a backup: now that the database is closed, put the backup in its place.
-  backups?.finishPendingRestore()
 })
 
 // Stint lives in the tray / menu bar, so it keeps running with no windows open.

@@ -4,58 +4,15 @@ import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { start, toggle, type Client, type Project, type Session } from '@stint/core'
+import { start, toggle, type Project, type Session } from '@stint/core'
+import { HOUR, T0, acme, session, site } from './test-fixtures'
 import { migrations } from './migrations'
 import { openDatabase, schemaVersion, transaction, type Db } from './connection'
 import { getClient, insertClient, listClients, updateClient } from './clients'
 import { insertProject, listProjects } from './projects'
 import { applySessionChanges, getRunningSession, getSession, listSessions } from './sessions'
 
-const HOUR = 3_600_000
-const T0 = Date.UTC(2026, 2, 10, 9)
-const sync = { createdAt: T0, updatedAt: T0, deviceId: 'dev', deletedAt: null }
-
-const acme: Client = {
-  ...sync,
-  id: 'c1',
-  name: 'Acme',
-  sortKey: 'i',
-  color: '#336699',
-  hourlyRateCents: 10_000,
-  currency: 'USD',
-  archived: false,
-}
-const site: Project = {
-  ...sync,
-  id: 'p1',
-  clientId: 'c1',
-  name: 'Website',
-  sortKey: 'i',
-  hourlyRateCents: null,
-  billableByDefault: true,
-  archived: false,
-  budgetMinutes: null,
-  budgetCents: null,
-  budgetPeriod: 'total',
-  budgetResetDay: 1,
-}
 const app: Project = { ...site, id: 'p2', name: 'App', billableByDefault: false }
-
-function session(overrides: Partial<Session>): Session {
-  return {
-    ...sync,
-    id: 's1',
-    projectId: 'p1',
-    startedAt: T0,
-    endedAt: T0 + HOUR,
-    note: '',
-    billable: true,
-    billingBatchId: null,
-    billedRateCents: null,
-    source: 'manual',
-    ...overrides,
-  }
-}
 
 const insert = (s: Session) => ({ kind: 'insert' as const, session: s })
 

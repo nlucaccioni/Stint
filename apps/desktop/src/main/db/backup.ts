@@ -18,9 +18,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { StintError } from '@stint/core'
 import type { BackupSummary } from '../../shared/api'
+import type { Db } from './connection'
 import { migrations } from './migrations'
-
-type Db = DatabaseSync
 
 /** How many automatic backups of each kind to keep in the Backups folder. */
 export const KEEP_AUTOMATIC = 5
@@ -28,16 +27,17 @@ export const KEEP_AUTOMATIC = 5
 /**
  * Write a backup of `db` to `path`, replacing any file there. It goes to a
  * temporary file first and is renamed into place, so a failure never leaves a
- * half-written backup or replaces a good one.
+ * half-written backup or replaces a good one. A running timer is saved as
+ * ending at `runningEndsAt` (by default, now).
  */
-export function writeBackup(db: Db, path: string, now: number): void {
+export function writeBackup(db: Db, path: string, now: number, runningEndsAt = now): void {
   const temp = `${path}.${process.pid}.tmp`
   removeDatabaseFiles(temp)
   try {
     // VACUUM INTO takes an expression, so the path can be a bound parameter.
     db.prepare('VACUUM INTO ?').run(temp)
     withDatabase(temp, (copy) => {
-      endRunningSessions(copy, now)
+      endRunningSessions(copy, runningEndsAt, now)
       settle(copy)
     })
     renameSync(temp, path)
@@ -47,16 +47,24 @@ export function writeBackup(db: Db, path: string, now: number): void {
   }
 }
 
+export interface AutomaticBackup {
+  kind: 'before-update' | 'before-restore'
+  now: number
+  /** Goes in the file name after the kind, e.g. the schema version. */
+  detail?: string
+  /** When a timer still running should end in the backup (default: now). */
+  runningEndsAt?: number
+}
+
 /**
- * Back up `db` into `dir` as `{prefix}{date-time}.db`, then delete all but the
- * newest few with that prefix. Returns the backup's path.
+ * Back up `db` into `dir` as `{kind}-{detail}{date-time}.db`, then delete all
+ * but the newest few of that kind (whatever their detail).
  */
-export function writeAutomaticBackup(db: Db, dir: string, prefix: string, now: number): string {
+export function writeAutomaticBackup(db: Db, dir: string, backup: AutomaticBackup): void {
+  const { kind, now, detail = '' } = backup
   mkdirSync(dir, { recursive: true })
-  const path = join(dir, `${prefix}${fileStamp(now)}.db`)
-  writeBackup(db, path, now)
-  pruneBackups(dir, prefix, KEEP_AUTOMATIC)
-  return path
+  writeBackup(db, join(dir, `${kind}-${detail}${fileStamp(now)}.db`), now, backup.runningEndsAt)
+  pruneBackups(dir, `${kind}-`, KEEP_AUTOMATIC)
 }
 
 /**
@@ -72,14 +80,15 @@ export function prepareRestore(source: string, temp: string, now: number): Backu
     // A copy of the data folder keeps recent changes in stint.db-wal; SQLite
     // applies them when it opens the copy, as long as the two sit side by side.
     let modifiedAt = statSync(source).mtimeMs
-    if (existsSync(`${source}-wal`)) {
+    const wal = statSync(`${source}-wal`, { throwIfNoEntry: false })
+    if (wal) {
       copyFileSync(`${source}-wal`, `${temp}-wal`)
-      modifiedAt = Math.max(modifiedAt, statSync(`${source}-wal`).mtimeMs)
+      modifiedAt = Math.max(modifiedAt, wal.mtimeMs)
     }
     return withDatabase(temp, (copy) => {
       const summary = checkBackup(copy)
       // Backups from Back Up… have no running timer; a hand-made copy might.
-      endRunningSessions(copy, Math.min(Math.floor(modifiedAt), now))
+      endRunningSessions(copy, Math.min(Math.floor(modifiedAt), now), now)
       settle(copy)
       return summary
     })
@@ -91,14 +100,27 @@ export function prepareRestore(source: string, temp: string, now: number): Backu
 }
 
 /**
- * Put a prepared backup in place of the database. Call only after the database
- * is closed. The old -wal and -shm files go first: left beside the new file,
- * SQLite would apply the old database's changes to it.
+ * Put a prepared backup in place of the database, before it's opened. The old
+ * database and its -wal and -shm files are moved aside first (a -wal left beside
+ * the new file would be applied to it), and moved back if the swap fails, so
+ * a failure leaves the data as it was.
  */
-export function finishRestore(dbPath: string, temp: string): void {
-  rmSync(`${dbPath}-wal`, { force: true })
-  rmSync(`${dbPath}-shm`, { force: true })
-  renameSync(temp, dbPath)
+export function finishRestore(dbPath: string, prepared: string): void {
+  const aside = `${dbPath}.replaced`
+  removeDatabaseFiles(aside)
+  const moved: string[] = []
+  try {
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (!existsSync(dbPath + suffix)) continue
+      renameSync(dbPath + suffix, aside + suffix)
+      moved.push(suffix)
+    }
+    renameSync(prepared, dbPath)
+  } catch (error) {
+    for (const suffix of moved) renameSync(aside + suffix, dbPath + suffix)
+    throw error
+  }
+  removeDatabaseFiles(aside)
 }
 
 /** Delete a database file and its -wal and -shm companions, if they exist. */
@@ -171,16 +193,17 @@ function checkBackup(db: Db): BackupSummary {
 
 /**
  * End a timer left running in a backup copy at `at`, or drop it if it started
- * after that (as Stint does with a leftover timer at launch). Plain SQL rather
- * than core's session changes: this edits a backup file, which may have an older
- * schema, not the live data. These columns exist in every schema version.
+ * after that (core's stopLeftover rule for a timer left running at launch).
+ * Plain SQL rather than core's session changes: this edits a backup file, which
+ * may have an older schema, not the live data. These columns exist in every
+ * schema version.
  */
-function endRunningSessions(db: Db, at: number): void {
+function endRunningSessions(db: Db, at: number, now: number): void {
   const running = 'ended_at IS NULL AND deleted_at IS NULL'
   db.prepare(
     `UPDATE sessions SET ended_at = ?, updated_at = ? WHERE ${running} AND started_at < ?`,
-  ).run(at, at, at)
-  db.prepare(`UPDATE sessions SET deleted_at = ?, updated_at = ? WHERE ${running}`).run(at, at)
+  ).run(at, now, at)
+  db.prepare(`UPDATE sessions SET deleted_at = ?, updated_at = ? WHERE ${running}`).run(now, now)
 }
 
 /** Fold everything into the main file, so the backup is one self-contained file. */

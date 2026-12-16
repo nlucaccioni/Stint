@@ -52,7 +52,6 @@ import {
 import type {
   AppInfo,
   ApiMethod,
-  BackupSummary,
   HotkeyState,
   IdleAway,
   LaunchAtLogin,
@@ -62,6 +61,7 @@ import type {
   TimerState,
 } from '../shared/api'
 import { hotkeyActions, type HotkeyAction } from '../shared/hotkeys'
+import type { BackupService } from './backups'
 import { transaction, type Db } from './db/connection'
 import { getBatch, insertBatch, listBatches, saveBatch } from './db/batches'
 import { getClient, insertClient, listClients, updateClient } from './db/clients'
@@ -113,16 +113,7 @@ export interface ApiDeps {
     setPaused: (paused: boolean) => HotkeyState
   }
   /** Backing up and restoring the database (see main/backups.ts). */
-  backups?: {
-    /** Ask where to save and write a backup there. Returns its path, or null if cancelled. */
-    backUp: () => Promise<string | null>
-    /** Ask which backup to restore and check it; null if cancelled. */
-    choose: () => Promise<BackupSummary | null>
-    /** Back up the current data, then quit and restart with the chosen backup. */
-    restore: () => void
-    cancel: () => void
-    showFolder: () => void
-  }
+  backups?: BackupService
   /** Start Stint when the user logs in (an OS setting for this machine). */
   loginItem?: { get: () => LaunchAtLogin; set: (enabled: boolean) => void }
   /** The Local API the Keypad plugin connects to (see main/local-api). */
@@ -689,9 +680,9 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     backUp: async (...args) => {
       z.tuple([]).parse(args)
       const path = await backups().backUp()
-      if (path === null) return { saved: false, fileName: null }
+      if (path === null) return null
       lastBackupPath = path
-      return { saved: true, fileName: basename(path) }
+      return basename(path)
     },
 
     showBackupFile: (...args) => {

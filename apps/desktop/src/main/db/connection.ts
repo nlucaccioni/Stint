@@ -4,16 +4,20 @@
 // the database is a local file.
 import { DatabaseSync } from 'node:sqlite'
 import { writeAutomaticBackup } from './backup'
-import { migrations as allMigrations } from './migrations'
+import { migrations } from './migrations'
 
 export type Db = DatabaseSync
 
 export interface OpenOptions {
-  /** Back up an existing database here before migrating it (SPEC.md §6 Backups). */
-  backupDir?: string
-  now?: number
-  /** Tests only: pretend the app has just these migrations (an older version). */
-  migrations?: readonly string[]
+  /** Back up an existing database before migrating it (SPEC.md §6 Backups). */
+  backup?: {
+    dir: string
+    /**
+     * When Stint was last known running (the heartbeat). A timer a crash left
+     * running ends there in the backup, as it will in the live data.
+     */
+    lastAliveAt: number | null
+  }
 }
 
 /** Open (or create) the database at `path` and bring its schema up to date. Use ':memory:' in tests. */
@@ -38,7 +42,6 @@ export function schemaVersion(db: Db): number {
 }
 
 function migrate(db: Db, options: OpenOptions): void {
-  const migrations = options.migrations ?? allMigrations
   const current = schemaVersion(db)
   if (current > migrations.length) {
     // Opened by a newer version of Stint; don't risk writing to a schema we don't know.
@@ -48,14 +51,17 @@ function migrate(db: Db, options: OpenOptions): void {
   }
   // An update is about to change how existing data is stored: keep a copy of it
   // as it was first. If that fails, stop here and leave the data untouched.
-  if (current > 0 && current < migrations.length && options.backupDir) {
+  const { backup } = options
+  if (current > 0 && current < migrations.length && backup) {
+    const now = Date.now()
     try {
-      writeAutomaticBackup(
-        db,
-        options.backupDir,
-        `before-update-v${current}-`,
-        options.now ?? Date.now(),
-      )
+      writeAutomaticBackup(db, backup.dir, {
+        kind: 'before-update',
+        now,
+        detail: `v${current}-`,
+        // No heartbeat: drop the timer, as stopLeftover does.
+        runningEndsAt: Math.min(backup.lastAliveAt ?? 0, now),
+      })
     } catch (error) {
       throw new Error(
         `Stint couldn’t back up your data before updating it, so it left the data unchanged. ${String(error)}`,

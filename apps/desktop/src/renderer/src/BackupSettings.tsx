@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Back up all of Stint's data to one file, or restore one (SPEC.md §6 Backups).
 import { useState } from 'react'
-import { Button, Card, Dialog } from '@stint/ui'
+import { Button, Card, Dialog, useSubmit } from '@stint/ui'
 import type { BackupSummary } from '../../shared/api'
 import { api } from './api'
 import styles from './BackupSettings.module.css'
@@ -10,22 +10,9 @@ import settingsStyles from './ShortcutSettings.module.css'
 export function BackupSettings() {
   const [savedName, setSavedName] = useState<string | null>(null)
   const [restoring, setRestoring] = useState<BackupSummary | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { saving: busy, error, run } = useSubmit()
 
-  function run(action: () => Promise<void>) {
-    setError(null)
-    setBusy(true)
-    action()
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setBusy(false))
-  }
-
-  const backUp = () =>
-    run(async () => {
-      const result = await api.backUp()
-      if (result.saved) setSavedName(result.fileName)
-    })
+  const backUp = () => run(async () => setSavedName(await api.backUp()))
 
   const choose = () =>
     run(async () => {
@@ -41,6 +28,12 @@ export function BackupSettings() {
   // On success Stint quits and starts again, so this page goes away.
   const restore = () => run(() => api.restoreBackup())
 
+  const problem = error && (
+    <p className={settingsStyles.problem} role="alert">
+      {error}
+    </p>
+  )
+
   return (
     <Card title="Backups">
       <p className={settingsStyles.intro}>
@@ -48,10 +41,10 @@ export function BackupSettings() {
         automatically before an update changes how your data is stored.
       </p>
       <div className={settingsStyles.buttons}>
-        <Button disabled={busy} onClick={backUp}>
+        <Button disabled={busy} onClick={() => void backUp()}>
           Back Up…
         </Button>
-        <Button disabled={busy} onClick={choose}>
+        <Button disabled={busy} onClick={() => void choose()}>
           Restore…
         </Button>
         <Button variant="ghost" onClick={() => void api.showAutomaticBackups()}>
@@ -66,11 +59,7 @@ export function BackupSettings() {
           </Button>
         </p>
       )}
-      {error && !restoring && (
-        <p className={settingsStyles.problem} role="alert">
-          {error}
-        </p>
-      )}
+      {!restoring && problem}
       {restoring && (
         <Dialog title="Restore Backup?" onClose={cancel}>
           <div className={styles.body}>
@@ -79,14 +68,10 @@ export function BackupSettings() {
               Your current data is backed up first, so you can undo this by restoring that. Stint
               restarts to finish.
             </p>
-            {error && (
-              <p className={settingsStyles.problem} role="alert">
-                {error}
-              </p>
-            )}
+            {problem}
             <div className={styles.actions}>
               <Button onClick={cancel}>Cancel</Button>
-              <Button variant="danger" disabled={busy} onClick={restore}>
+              <Button variant="danger" disabled={busy} onClick={() => void restore()}>
                 Restore Backup
               </Button>
             </div>

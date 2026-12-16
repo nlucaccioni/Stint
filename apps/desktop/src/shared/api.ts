@@ -59,12 +59,6 @@ export interface BackupSummary {
   lastChangedAt: number | null
 }
 
-export interface BackupResult {
-  saved: boolean
-  /** The backup's file name (not its path), when saved. */
-  fileName: string | null
-}
-
 /** The Local API that the Keypad plugin connects to (main/local-api). */
 export interface LocalApiStatus {
   enabled: boolean
@@ -207,8 +201,8 @@ export interface StintApi {
   getLaunchAtLogin(): Promise<LaunchAtLogin>
   setLaunchAtLogin(enabled: boolean): Promise<LaunchAtLogin>
 
-  /** Ask where to save, then write a backup of all of Stint's data there. */
-  backUp(): Promise<BackupResult>
+  /** Ask where to save, then write a backup of all of Stint's data there. Resolves with its file name, or null if cancelled. */
+  backUp(): Promise<string | null>
   /** Show the most recent backup from backUp in Finder / Explorer. */
   showBackupFile(): Promise<void>
   /** Open the folder of automatic backups (before updates and restores). */

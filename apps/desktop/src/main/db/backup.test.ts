@@ -14,87 +14,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { Client, Project, Session } from '@stint/core'
 import {
   KEEP_AUTOMATIC,
   fileStamp,
   finishRestore,
+  writeAutomaticBackup,
   prepareRestore,
   pruneBackups,
   writeBackup,
 } from './backup'
-import { openDatabase, schemaVersion, transaction, type Db } from './connection'
-import { insertClient } from './clients'
+import { openDatabase, schemaVersion, type Db } from './connection'
 import { migrations } from './migrations'
-import { insertProject } from './projects'
-import { applySessionChanges, getRunningSession, getSession, listSessions } from './sessions'
-
-const HOUR = 3_600_000
-const T0 = Date.UTC(2026, 2, 10, 9)
-const sync = { createdAt: T0, updatedAt: T0, deviceId: 'dev', deletedAt: null }
-
-const acme: Client = {
-  ...sync,
-  id: 'c1',
-  name: 'Acme',
-  sortKey: 'i',
-  color: '#336699',
-  hourlyRateCents: 10_000,
-  currency: 'USD',
-  archived: false,
-}
-const site: Project = {
-  ...sync,
-  id: 'p1',
-  clientId: 'c1',
-  name: 'Website',
-  sortKey: 'i',
-  hourlyRateCents: null,
-  billableByDefault: true,
-  archived: false,
-  budgetMinutes: null,
-  budgetCents: null,
-  budgetPeriod: 'total',
-  budgetResetDay: 1,
-}
-
-function session(overrides: Partial<Session>): Session {
-  return {
-    ...sync,
-    id: 's1',
-    projectId: 'p1',
-    startedAt: T0,
-    endedAt: T0 + HOUR,
-    note: '',
-    billable: true,
-    billingBatchId: null,
-    billedRateCents: null,
-    source: 'manual',
-    ...overrides,
-  }
-}
-
-function addSessions(db: Db, ...sessions: Session[]) {
-  transaction(db, () =>
-    applySessionChanges(
-      db,
-      sessions.map((s) => ({ kind: 'insert' as const, session: s })),
-    ),
-  )
-}
-
-/** A database with one client, one project, a finished session and a running one. */
-function seeded(path: string): Db {
-  const db = openDatabase(path)
-  insertClient(db, acme)
-  insertProject(db, site)
-  addSessions(
-    db,
-    session({ id: 's1' }),
-    session({ id: 's2', startedAt: T0 + 2 * HOUR, endedAt: null, updatedAt: T0 + 2 * HOUR }),
-  )
-  return db
-}
+import { getRunningSession, getSession, listSessions } from './sessions'
+import { HOUR, T0, addSessions, seeded, session } from './test-fixtures'
 
 let dir: string
 let open: Db[]
@@ -271,37 +203,114 @@ describe('finishRestore', () => {
   })
 })
 
+describe('finishRestore when the swap fails', () => {
+  it('puts the old database and its -wal file back', () => {
+    const live = join(dir, 'stint.db')
+    const db = track(seeded(live))
+    // Stop SQLite folding the -wal into stint.db on close, as after a crash.
+    db.exec('PRAGMA wal_autocheckpoint = 0')
+    const wal = readFileSync(`${live}-wal`)
+    db.close()
+    writeFileSync(`${live}-wal`, wal)
+
+    expect(() => finishRestore(live, join(dir, 'missing.db'))).toThrow()
+    expect(readFileSync(`${live}-wal`).equals(wal)).toBe(true)
+    const reopened = track(openDatabase(live))
+    expect(getRunningSession(reopened)?.id).toBe('s2')
+  })
+})
+
+describe('writeAutomaticBackup', () => {
+  it('keeps the newest few of a kind across schema versions', () => {
+    const db = track(seeded(join(dir, 'stint.db')))
+    for (let v = 1; v <= KEEP_AUTOMATIC + 1; v++) {
+      const file = join(dir, `before-update-v${v}-old.db`)
+      writeFileSync(file, '')
+      utimesSync(file, 1_000_000 + v, 1_000_000 + v)
+    }
+    writeAutomaticBackup(db, dir, { kind: 'before-update', now: T0, detail: 'v9-' })
+
+    const kept = readdirSync(dir).filter((f) => f.startsWith('before-update-'))
+    expect(kept).toHaveLength(KEEP_AUTOMATIC)
+    expect(kept).toContain(`before-update-v9-${fileStamp(T0)}.db`)
+    expect(kept).not.toContain('before-update-v1-old.db')
+  })
+})
+
 describe('automatic backup before migrating', () => {
   const older = migrations.slice(0, -1)
 
+  /** A database as the previous version of Stint left it. */
+  function createOlder(path: string) {
+    const db = new DatabaseSync(path)
+    for (const migration of older) db.exec(migration)
+    db.exec(`PRAGMA user_version = ${older.length}`)
+    db.close()
+  }
+
   it('backs up a database before an update changes its schema', () => {
     const path = join(dir, 'stint.db')
-    openDatabase(path, { migrations: older }).close()
+    createOlder(path)
     const backups = join(dir, 'Backups')
 
-    track(openDatabase(path, { backupDir: backups, now: T0 }))
+    track(openDatabase(path, { backup: { dir: backups, lastAliveAt: null } }))
     const files = readdirSync(backups)
-    expect(files).toEqual([`before-update-v${older.length}-${fileStamp(T0)}.db`])
+    expect(files).toHaveLength(1)
+    expect(files[0]).toMatch(new RegExp(`^before-update-v${older.length}-[\\d-]{17}\\.db$`))
     const copy = new DatabaseSync(join(backups, files[0]!))
     expect(schemaVersion(copy)).toBe(older.length)
     copy.close()
   })
 
+  /** Open an older database with a timer a crash left running; return its backup. */
+  function backUpCrashed(lastAliveAt: number | null): DatabaseSync {
+    const path = join(dir, 'stint.db')
+    createOlder(path)
+    const old = new DatabaseSync(path)
+    old.exec(`INSERT INTO sessions (id, project_id, started_at, ended_at, note, billable, source,
+      created_at, updated_at, device_id) VALUES ('s9', 'p1', ${T0}, NULL, '', 1, 'timer', ${T0}, ${T0}, 'dev')`)
+    old.close()
+    const backups = join(dir, 'Backups')
+    track(openDatabase(path, { backup: { dir: backups, lastAliveAt } }))
+    const copy = new DatabaseSync(join(backups, readdirSync(backups)[0]!))
+    open.push(copy)
+    return copy
+  }
+
+  it('ends a timer a crash left running at the last heartbeat, not at launch', () => {
+    const copy = backUpCrashed(T0 + 2 * HOUR)
+    expect(copy.prepare("SELECT ended_at FROM sessions WHERE id = 's9'").get()).toEqual({
+      ended_at: T0 + 2 * HOUR,
+    })
+  })
+
+  it('drops a timer a crash left running when there’s no heartbeat', () => {
+    const copy = backUpCrashed(null)
+    const row = copy.prepare("SELECT ended_at, deleted_at FROM sessions WHERE id = 's9'").get() as {
+      ended_at: number | null
+      deleted_at: number | null
+    }
+    expect(row.ended_at).toBeNull()
+    expect(row.deleted_at).not.toBeNull()
+  })
+
   it('doesn’t back up a new database or one that’s already up to date', () => {
     const path = join(dir, 'stint.db')
     const backups = join(dir, 'Backups')
-    openDatabase(path, { backupDir: backups }).close()
-    track(openDatabase(path, { backupDir: backups }))
+    openDatabase(path, { backup: { dir: backups, lastAliveAt: null } }).close()
+    track(openDatabase(path, { backup: { dir: backups, lastAliveAt: null } }))
     expect(existsSync(backups)).toBe(false)
   })
 
   it('leaves the data unmigrated when the backup fails', () => {
     const path = join(dir, 'stint.db')
-    openDatabase(path, { migrations: older }).close()
+    createOlder(path)
     const blocked = join(dir, 'Backups')
     writeFileSync(blocked, 'a file where the folder should be')
 
-    expect(() => openDatabase(path, { backupDir: blocked })).toThrow(/couldn’t back up/)
+    expect(() => openDatabase(path, { backup: { dir: blocked, lastAliveAt: null } })).toThrow(
+      /couldn’t back up/,
+    )
     const db = new DatabaseSync(path)
     expect(schemaVersion(db)).toBe(older.length)
     db.close()

@@ -18,6 +18,7 @@ export { CheckBox, CheckInput, Checkbox, Field, type FieldProps } from './compon
 export { Card, type CardProps } from './components/Card'
 export { SavedNote, useSavedFlash } from './components/SavedNote'
 export { Dialog, type DialogProps } from './components/Dialog'
+export { useSubmit } from './catalog/useSubmit'
 export { ClientForm, type ClientFormProps } from './catalog/ClientForm'
 export { ProjectForm, type ProjectFormProps, type ProjectValues } from './catalog/ProjectForm'
 export { ClientsView, type ClientsViewProps } from './catalog/ClientsView'
