@@ -121,14 +121,23 @@ All synced records are designed for future sync from day one.
 
 ### Project
 
-- `id`, `clientId`, `name`, `hourlyRateCents` (nullable; overrides client rate), `billableByDefault` (default true), `archived`, budget fields (below), sync fields.
+- `id`, `clientId`, `name`, `billingType`, `hourlyRateCents` (nullable; overrides client rate), `billableByDefault` (default true), `archived`, sync fields.
+- `billingType`: `hourly` (default; time × rate) | `fixed` (a set fee, invoiced outside Stint; see Fixed-fee projects in §6). The fee lives on the project's Budget record (below).
 - Changing a project's Billable setting asks whether to change its existing unbilled time too (the running session included), when there is any: all of it or none. Billed sessions are read-only and never change.
 - `sortKey`: the project's place among its client's projects (see Ordering below).
 - Projects have no color of their own; they always use their client's color. (The original schema has a `color` column on projects; it is no longer read or written.)
-- **Budget** (optional hard cap, see §6):
-  - `budgetMinutes` or `budgetCents` (nullable; at most one is set). Neither set = no budget. A money budget uses the client's currency.
-  - `budgetPeriod`: `total` (a fixed cap for a one-off project) | `week` | `month` (a rolling cap for a retainer).
-  - `budgetResetDay`: when a rolling budget resets. `month`: day of the month, 1–28 (default 1). `week`: ISO weekday, 1 = Monday … 7 = Sunday (defaults to the week-start preference when the budget is created).
+- The original schema has budget columns on projects (`budgetMinutes`, `budgetCents`, `budgetPeriod`, `budgetResetDay`). A migration copies each project's budget into a Budget record starting at 0 (all time); after that the columns are no longer read or written.
+
+### Budget
+
+A project's budget and fee terms, kept as a history: each record applies from its `startsAt` until the next record's. The project's current budget is its latest record with `startsAt` ≤ now. No records = no budget and no fee. See §6.
+
+- `id`, `projectId`, `startsAt`, `capMinutes` or `capCents` (nullable; at most one is set; both null = no cap), `period`, `resetDay`, `feeCents` (nullable), `overage`, sync fields.
+- `period`: `total` (one cap for the whole stretch) | `week` | `month` (rolling, resets each period).
+- `resetDay`: when a rolling budget resets. `month`: day of the month, 1–28 (default 1). `week`: ISO weekday, 1 = Monday … 7 = Sunday (defaults to the week-start preference when the budget is created).
+- `feeCents`: fixed-fee projects only (required there, > 0); null on hourly projects. Uses the client's currency. With `period` `total` it's a one-off fee; with `month` it's a monthly retainer. Fixed-fee budgets use only `total` or `month`.
+- `capCents` is for hourly projects only; fixed-fee projects cap hours.
+- `overage`: `none` (default) | `hourly`. Only on a fixed-fee `month` budget with `capMinutes`.
 
 ### Session
 
@@ -199,7 +208,10 @@ All editing is allowed on unbilled sessions:
 ### Time tab
 
 - Range: Today, This Week, Last Week, This Month, Last Month, All Time, or custom dates. For a day, week or month, the arrows step back and forward one period (never past the current one).
-- Filters: a client or one of its projects (all clients by default), and billing: All, Billable, Non-Billable, Unbilled, Billed, Paid.
+- Filters: a client or one of its projects (all clients by default), and billing: All, Billable, Non-Billable, Fixed Fee, Unbilled, Billed, Paid.
+  - Billable means time billed by the hour: billable sessions on hourly projects, plus the overage part of retainer sessions (see Fixed-fee projects). A session that's only partly overage is listed with an "Overage" tag showing how much, and only that part counts in the header total.
+  - Non-Billable: non-billable sessions on hourly projects. Fixed Fee: all sessions on fixed-fee projects.
+  - Unbilled, Billed and Paid are about billing batches, so they cover hourly projects only (plus any sessions batched before their project became fixed-fee). Overage is invoiced outside Stint and never shows as Unbilled.
 - Tick sessions with their boxes, or press on one box and drag down or up the list to give every row passed over the same state.
 - The header's total and session count follow the range and filters.
 - Range and filters stay as set until the app restarts.
@@ -219,7 +231,7 @@ All editing is allowed on unbilled sessions:
 - Mark paid: set `paidAt` (date picker, defaults to today). Can be un-marked.
 - Unlock one session (removes it from its batch, with confirmation). Un-bill a whole batch (releases all sessions) only when unpaid; mark it unpaid first.
 - Views: unbilled time per client (hours and amount), outstanding batches (billed, not paid, with days waiting), paid history. Each batch shows its projects under the client ("Website", "Website, App", or "3 Projects"), and the batch dialog lists what was billed per project and rate (time after rounding, amount), like the invoice's lines. Each line's amount is rounded to the cent and the total is their sum.
-- Non-billable time doesn't appear in billing views (it stays in the log and totals).
+- Non-billable time doesn't appear in billing views (it stays in the log and totals). Neither does time on fixed-fee projects, overage included: those are invoiced outside Stint. Sessions already in a batch stay there if their project later becomes fixed-fee.
 - Partial payments are out of scope for v1.
 - **Rounding** (setting, off by default): round billed time up or to the nearest 1, 5, 6, 10, 15, 30, or 60 minutes. Applies to billing only; the log and totals always show actual time.
   - What's rounded (setting): each project's total in the batch (default), each project's time per day (days in the user's time zone), or each session. Sessions at different rates are never rounded together, so each rounded group is one invoice line.
@@ -252,22 +264,54 @@ A backup is one SQLite file holding everything in the database: clients, project
 ### Budgets
 
 - A budget is a cap the user watches, not a limit Stint enforces: it never stops or blocks a timer and sends no notifications.
-- Only billable sessions count, including a running one.
-- `total`: every billable session on the project, billed or not, ever.
-- `week` / `month`: billable time within the current period only, so it resets automatically when a new period starts (no billing needed). Period boundaries use the local time zone; sessions crossing a boundary are clipped, as with totals.
-- Hours budget: the sum of actual durations (billing rounding doesn't apply).
-- Money budget: actual duration × rate, where billed sessions use their `billedRateCents` and unbilled ones the effective rate (project rate, else client rate). A money budget can't be set while the project has no effective rate; if the rate is removed later, the bar shows "No rate" instead of a percentage.
-- Shown as a progress bar under the project row with a label like "45% of 20h" or "45% of $5,000". At 100% and above the bar turns the danger color and the label shows how far over it is (e.g. "112% of 20h").
-- Usage is derived from sessions, never stored.
+- Which sessions count (a running one included):
+  - Hours cap: all of the project's time, billable or not. An hours cap measures time spent.
+  - Money cap (hourly projects only): billable sessions only, since non-billable time has no money value.
+- `total`: everything from the budget's `startsAt` on, billed or not.
+- `week` / `month`: time within the current period only, so it resets automatically when a new period starts (no billing needed). Period boundaries use the local time zone; sessions crossing a boundary are clipped, as with totals.
+- Hours cap: the sum of actual durations (billing rounding doesn't apply).
+- Money cap: actual duration × rate, where billed sessions use their `billedRateCents` and unbilled ones the effective rate (project rate, else client rate). A money cap can't be set while the project has no effective rate; if the rate is removed later, the bar shows "No rate" instead of a percentage.
+- Shown as a progress bar under the project row with a label like "45% of 20h" or "45% of $5,000". At 100% and above the bar turns the danger color and the label shows how far over it is (e.g. "112% of 20h"). Retainers with overage add it: "112% of 20h · 2:24 over · $240".
+- Usage is derived from sessions, never stored. Resetting only moves the window: past periods are always worked out again from their sessions, so nothing is lost when a budget resets.
+
+**History.** Budgets are kept as Budget records (§5), so past periods are measured against the terms they had.
+
+- Editing a rolling budget (cap, fee, overage) applies from the start of the current period: the current period uses the new terms, earlier periods keep theirs. If a record already starts in the current period it's updated; otherwise a new record starts at the current period's start.
+- Changing a rolling budget's reset day starts a new record at the start of the current period under the new reset day. The period before it ends there, so it may be shorter than usual.
+- Editing a `total` budget updates its current record (raising or lowering the cap doesn't start a new one).
+- **Restart Budget** (⋯ menu, `total` budgets only, with confirmation): starts a new record from now, with the same terms or a new cap (and fee, for fixed-fee projects). The bar starts again from 0; earlier time isn't deleted and the previous budget stays in Budget History with its final usage. A running session is split across the two at the restart time for counting. Confirmation: "Restart Budget?" / "The budget bar starts again from 0 today. Your tracked time isn't deleted, and the previous budget stays in Budget History." / Cancel, Restart Budget.
+- Removing a budget starts a record with no cap and no fee (from the current period's start for rolling budgets, from now for `total`), so the history stays.
+
+**Budget History** (⋯ menu, on any project with a past or current budget): a dialog listing the project's periods, newest first.
+
+- Rolling budgets: one row per period: dates, time used, cap, over/under (e.g. "+4:30" or "−1:50"), and for retainers the overage time and amount and the effective rate. The current period is included and marked as in progress.
+- `total` budgets: one row per budget (each restart), with its dates, final usage, cap, and for fixed-fee projects the fee and effective rate.
+- A summary line above rolling budgets covers the last 6 complete periods (fewer if there aren't 6): "Averaging 22:40 of 20h over the last 6 months, over in 4 of 6." This is for deciding whether a retainer's hours should change.
+
+### Fixed-fee projects
+
+A project with `billingType` `fixed` is paid a set fee rather than by the hour, and invoiced outside Stint. Time is still tracked on it like any project.
+
+- Terms live on its Budget record: `feeCents` and `period`: `total` = a one-off fee, `month` = a monthly retainer. An hours cap is optional (a fixed project can just track how long it took). Money caps aren't offered.
+- Sessions on fixed-fee projects carry no money of their own. The session Billable toggle is hidden for them, and their `billable` flag is ignored (kept, so switching the project back to hourly restores it).
+- **Effective rate**: (fee + overage amount) ÷ time spent in the period, for `total` since the budget's `startsAt`. Shown on the budget bar's label ("45% of 20h · $222/hr"), or in its place when there's no cap ("31:00 · $64/hr"), and in Budget History. "—" until time is tracked.
+- **Retainer overage** (`month` budget with an hours cap and `overage` `hourly`):
+  - Each period's time fills the cap first, in the order it was worked (sessions sorted by start, clipped to the period). Time past the cap is overage. A session that crosses the cap is split at that point for counting.
+  - Overage time is rounded with the billing rounding setting (increment and direction, applied once to the period's overage total), since it will be invoiced.
+  - Its amount is the rounded time × the effective rate (project rate, else client rate). Without a rate, the overage time shows with "No rate". Overage isn't batched, so it always uses the current rate.
+  - Unused hours don't roll over to the next period.
+- Changing a project from hourly to fixed-fee asks for the fee and period. If it has unbilled billable time, the dialog says how much will leave Billing. Sessions aren't changed. Changing back to hourly keeps the Budget records (the fee is ignored while hourly), and the project's time returns to Billing.
+- Local API: a running session on a fixed-fee project is sent with `billable: false` and `rate: null`, and its time isn't in `unbilledSeconds`. No protocol change.
 
 ### Totals & reporting
 
 - Totals for today, this week, custom range, or all time; grouped by client and by project.
-- Totals have the Time tab's client/project and billing filters (kept until restart), in the heading row beside Export CSV. Both tabs use the small (button-height) dropdowns. Figures, tables, By Day and CSV export all follow them, and Show Time carries the billing filter over.
+- Totals have the Time tab's client/project and billing filters (remembered between launches), in the heading row beside Export CSV. Both tabs use the small (button-height) dropdowns. Figures, tables, By Day and CSV export all follow them, and Show Time carries the billing filter over.
 - Sessions that cross a range boundary (e.g. midnight, week start) are clipped to the range when totaling. Day/week boundaries use the local time zone.
-- Amounts = hours × effective rate (project rate, else client rate).
+- Amounts = hours × effective rate (project rate, else client rate). Fixed-fee time adds no amount except its overage, valued as in Fixed-fee projects. Fees aren't added to Totals.
+- With the Billable filter, Totals shows exactly the time billed by the hour: hourly billable time plus retainer overage, clipped the same way.
 - Amounts in different currencies are never summed together; money totals are grouped by currency.
-- CSV export of sessions for any range (include client, project, start, end, duration, note, billing status, batch reference). Cells beginning with `=`, `+`, `-`, or `@` are escaped so spreadsheet apps don't evaluate them as formulas.
+- CSV export of sessions for any range (include client, project, start, end, duration, note, billing status, batch reference, and for fixed-fee projects "Fixed Fee" as the billing status and the session's overage duration). Cells beginning with `=`, `+`, `-`, or `@` are escaped so spreadsheet apps don't evaluate them as formulas.
 
 ---
 
@@ -277,9 +321,10 @@ A backup is one SQLite file holding everything in the database: clients, project
 
 - **Running timer pill:** shows the project, client, elapsed time, "Stop at…" and Stop. While running, its border is the client's color and its background a translucent tint of it. While idle it stays in place, muted and disabled, so nothing moves when a timer starts or stops.
 - **Projects tab:** one card per client with the client's color as a bar on its left edge. The header shows name, rate, a ⋯ menu, the total, and a chevron to collapse the card. Collapsed cards stay collapsed across restarts (remembered per device).
-  - Project rows show name, favorite slot badge, rate, a ⋯ menu, time, and a start/stop button. A "Non-billable" pill appears only on non-billable projects. Projects with a budget show the budget bar.
-  - The ⋯ menus hold Edit, Archive/Unarchive, and Delete.
-  - Time on a project row is its unbilled billable time (all time, including a running session), so it resets when the client is billed. A non-billable project's row shows its non-billable time instead (which is never billed), The client total is the sum of its projects' unbilled billable time, whichever kind of project it's on.
+  - Project rows show name, favorite slot badge, rate, a ⋯ menu, time, and a start/stop button. A "Non-billable" pill appears only on non-billable projects; fixed-fee projects show a "Fixed Fee" or "Retainer" pill instead, and their fee ("$2,000" or "$2,000/mo") in place of the rate. Projects with a budget show the budget bar.
+  - The ⋯ menus hold Edit, Archive/Unarchive, and Delete. Project menus also hold Restart Budget (`total` budgets) and Budget History (when there's a past or current budget).
+  - Time on a project row is its unbilled billable time (all time, including a running session), so it resets when the client is billed. A non-billable project's row shows its non-billable time instead (which is never billed). A fixed-fee project's row shows its time in the current budget period (this month for a retainer, since the budget started for a one-off). The client total is the sum of its hourly projects' unbilled billable time, whichever kind of project it's on; fixed-fee time isn't included.
+  - The project form has Billing: Hourly / Fixed Fee. Hourly shows today's fields (rate, Billable by default, budget). Fixed Fee shows Fee, Period (One-Off / Monthly), Included Hours (optional), Overage (None / Bill Hourly; Monthly with Included Hours only) and Hourly Rate (used for overage).
   - When a project has both kinds of time, the other kind shows in small type under its time, as hours:minutes with a dollar icon (crossed out for non-billable): "+$0:45". The client total does the same with its projects' non-billable time, and shows hours:minutes rather than seconds. Hovering a time explains what it counts.
   - While one of a client's projects is running, its card has a soft glow in the client's color.
   - Search opens the quick switcher. "Show archived" toggles archived clients and projects.
@@ -388,6 +433,9 @@ The C# plugin should stay small. Include clear comments, since the owner is new 
 3. **Billing batches** — create, lock, unlock, mark paid, billing views, `billedRateCents`.
 4. **Local API + MX Keypad plugin** — WebSocket server, `docs/protocol.md`, C# plugin with the actions above.
    - **Backups** (added after Phase 4): automatic backups before migrations, Back Up… and Restore… (§6 Backups). Ships before the next schema change.
+   - **Fixed-fee projects and budget history** (added after Phase 4, before sync), in two parts:
+     - Part 1: Budget records and the migration, `billingType`, fixed-fee projects (fee, period, hidden Billable toggle, row time, pill), hours caps counting all time, effective rate, retainer overage, the Billable / Fixed Fee filters, Totals and CSV.
+     - Part 2: budget history rules (edits from the current period, reset-day changes, removing a budget), Restart Budget, Budget History dialog and its summary line.
 5. **Accounts + sync.**
 6. **PWA web app.**
 
@@ -425,3 +473,7 @@ Stint is open source under **GPL-3.0-or-later** and hosted publicly at `github.c
 - Partial payments on a billing batch: needed eventually? (Out of scope for v1.)
 - Sync backend choice (Phase 5).
 - Code signing for macOS/Windows: if and when.
+- Fixed fees: invoicing them through billing batches (out of scope for now; invoiced outside Stint).
+- Fees in Totals (e.g. an income view that adds retainer fees to hourly amounts).
+- Retainer overage at a rate of its own, and keeping that rate per period so later rate changes don't alter past overage.
+- Rollover of unused retainer hours; weekly retainers.
