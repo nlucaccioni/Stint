@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Billing tab: what's unbilled per client, batches waiting for payment, and
-// paid history. All figures are derived from sessions (core), never stored.
+// The Billing tab: what's unbilled per client (hourly time and finished months'
+// retainer overage), batches waiting for payment, and paid history. All figures
+// are derived from sessions (core), never stored.
 import { useMemo, useState, type CSSProperties } from 'react'
 import {
   batchZone,
@@ -9,7 +10,10 @@ import {
   formatClock,
   inListOrder,
   unbilledByClient,
+  unbilledOverageMonths,
   type BillingBatch,
+  type Budget,
+  type HourlyBilling,
   type Client,
   type Project,
   type Rounding,
@@ -22,6 +26,7 @@ import { useNow } from '../timer/useNow'
 import { BatchDialog, type BatchDialogActions } from './BatchDialog'
 import { CreateBatchDialog, type BillTarget, type NewBatchValues } from './CreateBatchDialog'
 import { amountLabel, formatDay } from './format'
+import type { OverageContext } from './overage'
 import styles from './BillingView.module.css'
 
 export interface BillingViewProps extends BatchDialogActions {
@@ -32,6 +37,11 @@ export interface BillingViewProps extends BatchDialogActions {
   unbilledSessions: readonly Session[]
   /** Sessions in any batch. */
   billedSessions: readonly Session[]
+  /** Every session, and the budgets: for retainer overage. */
+  allSessions: readonly Session[]
+  budgets: readonly Budget[]
+  /** Which time is billed by the hour (hourlyBilling over all sessions). */
+  hourly: HourlyBilling
   rounding: Rounding
   zone: string
   onCreateBatch: (values: NewBatchValues) => Promise<unknown>
@@ -41,19 +51,47 @@ type Open = { kind: 'create'; target: BillTarget } | { kind: 'batch'; batchId: s
 
 export function BillingView(props: BillingViewProps) {
   const { clients, projects, batches, unbilledSessions, billedSessions, rounding, zone } = props
+  const { allSessions, budgets, hourly } = props
   const now = useNow(true, 60_000)
   const [open, setOpen] = useState<Open>(null)
   const clientById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients])
+
+  // Finished retainer months with overage to bill (SPEC.md §6 "Overage in Billing").
+  const overage = useMemo<OverageContext>(
+    () => ({
+      months: unbilledOverageMonths({
+        projects,
+        budgets,
+        sessions: allSessions,
+        now,
+        zone,
+        billing: hourly,
+      }),
+      sessions: allSessions,
+      hourly,
+    }),
+    [projects, budgets, allSessions, now, zone, hourly],
+  )
 
   // In the user's client order (SPEC.md §5 "Ordering").
   const unbilled = useMemo(
     () =>
       inListOrder(
-        unbilledByClient(unbilledSessions, projects, clients, rounding, now, zone),
+        // All sessions: a month's overage includes sessions not marked billable.
+        unbilledByClient(
+          allSessions,
+          projects,
+          clients,
+          rounding,
+          now,
+          zone,
+          hourly,
+          overage.months,
+        ),
         clients,
         (row) => row.clientId,
       ),
-    [unbilledSessions, projects, clients, rounding, now, zone],
+    [allSessions, projects, clients, rounding, now, zone, hourly, overage],
   )
 
   // Each batch's figures, using the rounding it was created with, and the
@@ -74,11 +112,12 @@ export function BillingView(props: BillingViewProps) {
           { minutes: batch.roundingMinutes, mode: batch.roundingMode, scope: batch.roundingScope },
           now,
           batchZone(batch, zone),
+          hourly,
         ),
       })
     }
     return map
-  }, [batches, billedSessions, projects, clientById, now, zone])
+  }, [batches, billedSessions, projects, clientById, now, zone, hourly])
 
   const outstanding = batches.filter((b) => b.paidAt === null)
   const paid = batches.filter((b) => b.paidAt !== null).sort((a, b) => b.paidAt! - a.paidAt!)
@@ -182,6 +221,7 @@ export function BillingView(props: BillingViewProps) {
           initial={open.target}
           projects={projects}
           unbilledSessions={unbilledSessions}
+          overage={overage}
           rounding={rounding}
           zone={zone}
           onCreate={props.onCreateBatch}
@@ -195,6 +235,7 @@ export function BillingView(props: BillingViewProps) {
           projects={projects}
           sessions={billedSessions.filter((s) => s.billingBatchId === batchOpen.id)}
           unbilledSessions={unbilledSessions}
+          overage={overage}
           zone={zone}
           onUpdateBatch={props.onUpdateBatch}
           onAddToBatch={props.onAddToBatch}

@@ -109,6 +109,29 @@
   white-space: nowrap;
 }
 
+/* A month's retainer overage: one row for the whole month, with what billing it
+   locks underneath once it's ticked. */
+.overageRow {
+  flex-wrap: wrap;
+}
+
+.overageWhat {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lockNotice {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: calc(16px + var(--space-2));
+  padding-bottom: var(--space-1);
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
 .summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

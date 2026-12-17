@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Bill a client, or some of its projects: pick a date range, untick anything to
-// leave out, add a reference.
+// leave out, add a reference. Finished retainer months with overage are offered
+// too, one row each (SPEC.md §6 "Overage in Billing").
 import { useId, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
 import { ChevronDown } from 'lucide-react'
 import {
@@ -9,6 +10,7 @@ import {
   dayRange,
   formatClock,
   fromLocalParts,
+  monthSessions,
   toLocalParts,
   type Client,
   type Project,
@@ -26,6 +28,7 @@ import { useNow } from '../timer/useNow'
 import { amountLabel, roundingLabel } from './format'
 import { ProjectPicker, type ProjectChoice } from './ProjectPicker'
 import { RoundingFields } from './RoundingFields'
+import { lockNotice, monthInRange, OverageLine, type OverageContext } from './overage'
 import { SessionLine, SessionTick } from './SessionLine'
 import styles from './BillingView.module.css'
 
@@ -34,6 +37,8 @@ export interface NewBatchValues {
   rangeStart: number
   rangeEnd: number
   sessionIds: string[]
+  /** Overage months to bill (OverageMonth keys). */
+  overageMonths: string[]
   reference: string
   billedAt: number
   note: string
@@ -53,6 +58,7 @@ export interface CreateBatchDialogProps {
   initial: BillTarget
   projects: readonly Project[]
   unbilledSessions: readonly Session[]
+  overage: OverageContext
   /** The default rounding (Settings). Can be changed for this batch. */
   rounding: Rounding
   zone: string
@@ -63,17 +69,22 @@ export interface CreateBatchDialogProps {
 const ALL = { start: 0, end: Infinity }
 
 export function CreateBatchDialog(props: CreateBatchDialogProps) {
-  const { clients, projects, unbilledSessions, zone } = props
+  const { clients, projects, unbilledSessions, overage, zone } = props
   const now = useNow(true, 60_000)
   const today = toLocalParts(now, zone).date
   const [clientId, setClientId] = useState(props.initial.clientId)
   const client = clients.find((c) => c.id === clientId)!
 
-  // The client's projects that have unbilled time, in the user's order.
+  const clientMonths = (id: string) => {
+    const own = new Set(projects.filter((p) => p.clientId === id).map((p) => p.id))
+    return overage.months.filter((m) => own.has(m.projectId))
+  }
+  // The client's projects that have unbilled time or overage, in the user's order.
   const projectsWithTime = (id: string) => {
-    const withTime = new Set(
-      batchCandidates(unbilledSessions, projects, id, ALL).map((s) => s.projectId),
-    )
+    const withTime = new Set([
+      ...batchCandidates(unbilledSessions, projects, id, ALL).map((s) => s.projectId),
+      ...clientMonths(id).map((m) => m.projectId),
+    ])
     return projects.filter((p) => withTime.has(p.id))
   }
   // Which of them to bill: all, or the one the dialog was opened for.
@@ -94,15 +105,20 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
         .filter((o) => o.projects.length > 0),
     // projectsWithTime only reads these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clients, projects, unbilledSessions],
+    [clients, projects, unbilledSessions, overage.months],
   )
 
-  // Default range: from the oldest unbilled session of what's chosen, to today.
+  // Default range: from the oldest unbilled time of what's chosen, to today.
   const oldest = (id: string, ids: ReadonlySet<string>) => {
-    const first = batchCandidates(unbilledSessions, projects, id, ALL).find((s) =>
-      ids.has(s.projectId),
-    )
-    return first ? toLocalParts(first.startedAt, zone).date : today
+    const starts = [
+      ...batchCandidates(unbilledSessions, projects, id, ALL)
+        .filter((s) => ids.has(s.projectId))
+        .map((s) => s.startedAt),
+      ...clientMonths(id)
+        .filter((m) => ids.has(m.projectId))
+        .map((m) => m.range.start),
+    ]
+    return starts.length > 0 ? toLocalParts(Math.min(...starts), zone).date : today
   }
   const [from, setFrom] = useState(() => oldest(clientId, projectIds))
   const [to, setTo] = useState(today)
@@ -129,8 +145,31 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
         : [],
     [unbilledSessions, projects, clientId, projectIds, range],
   )
+  // A month is in when its last day is in the range.
+  const months = useMemo(
+    () =>
+      range
+        ? overage.months.filter(
+            (m) =>
+              projectIds.has(m.projectId) &&
+              projects.some((p) => p.id === m.projectId && p.clientId === clientId) &&
+              monthInRange(m, range),
+          )
+        : [],
+    [overage.months, projects, clientId, projectIds, range],
+  )
   const chosen = candidates.filter((s) => !excluded.has(s.id))
-  const summary = billingSummary(chosen, projects, client, rounding, now, zone)
+  const chosenMonths = months.filter((m) => !excluded.has(m.key))
+  const monthKeys = new Set(chosenMonths.map((m) => m.key))
+  const summary = billingSummary(
+    [...chosen, ...monthSessions(chosenMonths, overage.sessions, projects, clientId, monthKeys)],
+    projects,
+    client,
+    rounding,
+    now,
+    zone,
+    overage.hourly,
+  )
   const projectById = new Map(projects.map((p) => [p.id, p]))
 
   function choose(next: ProjectChoice) {
@@ -161,6 +200,7 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
         rangeStart: range.start,
         rangeEnd: range.end,
         sessionIds: chosen.map((s) => s.id),
+        overageMonths: chosenMonths.map((m) => m.key),
         reference,
         billedAt,
         note,
@@ -196,7 +236,7 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
 
           {/* Sized by the window, empty or full, so the dialog doesn't move (and the
             open dropdown with it) as projects are ticked and unticked. */}
-          {candidates.length === 0 ? (
+          {candidates.length === 0 && months.length === 0 ? (
             <div className={`${styles.sessions} ${styles.steady} ${styles.noSessions}`}>
               <p className={formStyles.note}>
                 {projectIds.size === 0
@@ -206,6 +246,31 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
             </div>
           ) : (
             <ul className={`${styles.sessions} ${styles.steady}`} aria-label="Sessions to Bill">
+              {months.map((m) => {
+                const project = projectById.get(m.projectId)
+                return (
+                  <OverageLine
+                    key={m.key}
+                    month={m}
+                    project={project}
+                    zone={zone}
+                    now={now}
+                    onPointerEnter={() => drag.enter(m.key)}
+                    before={
+                      <SessionTick
+                        id={m.key}
+                        label="Include"
+                        checked={!excluded.has(m.key)}
+                        drag={drag}
+                      />
+                    }
+                    notice={
+                      !excluded.has(m.key) &&
+                      lockNotice(m, project?.name ?? 'this project', zone, now)
+                    }
+                  />
+                )
+              })}
               {candidates.map((s) => (
                 <SessionLine
                   key={s.id}
@@ -231,6 +296,8 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
           <div className={styles.summary}>
             <span className={styles.summaryText}>
               {chosen.length} of {candidates.length} sessions
+              {months.length > 0 &&
+                ` · ${chosenMonths.length} of ${months.length} overage ${months.length === 1 ? 'month' : 'months'}`}
               {rounding.minutes > 0 && (
                 <span className={styles.muted}> · actual {formatClock(summary.ms)}</span>
               )}
@@ -269,7 +336,11 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
         </div>
         <div className={formStyles.actions}>
           <Button onClick={props.onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={saving || chosen.length === 0}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={saving || (chosen.length === 0 && chosenMonths.length === 0)}
+          >
             Create Batch
           </Button>
         </div>

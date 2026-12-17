@@ -302,6 +302,9 @@ export function App() {
                     batches={billing.batches}
                     unbilledSessions={billing.unbilledSessions}
                     billedSessions={billing.billedSessions}
+                    allSessions={allSessions}
+                    budgets={catalog.budgets}
+                    hourly={hourly}
                     rounding={rounding}
                     zone={zone}
                     onCreateBatch={api.createBatch}

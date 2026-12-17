@@ -12,7 +12,9 @@ import {
   formatClock,
   formatMoney,
   fromLocalParts,
+  monthSessions,
   toLocalParts,
+  unlockedTogether,
   type BatchEdits,
   type BillingBatch,
   type Client,
@@ -30,11 +32,12 @@ import { DeleteAction } from '../catalog/DeleteAction'
 import { useNow } from '../timer/useNow'
 import { amountLabel, formatDay, roundingLabel } from './format'
 import { SessionLine, SessionTick } from './SessionLine'
+import { monthNames, OverageLine, overageLabel, type OverageContext } from './overage'
 import styles from './BillingView.module.css'
 
 export interface BatchDialogActions {
   onUpdateBatch: (id: string, edits: BatchEdits) => Promise<unknown>
-  onAddToBatch: (id: string, sessionIds: string[]) => Promise<unknown>
+  onAddToBatch: (id: string, sessionIds: string[], overageMonths?: string[]) => Promise<unknown>
   onUnlockSession: (sessionId: string) => Promise<unknown>
   onUnbillBatch: (id: string) => Promise<unknown>
 }
@@ -46,12 +49,13 @@ export interface BatchDialogProps extends BatchDialogActions {
   /** Sessions in this batch. */
   sessions: readonly Session[]
   unbilledSessions: readonly Session[]
+  overage: OverageContext
   zone: string
   onClose: () => void
 }
 
 export function BatchDialog(props: BatchDialogProps) {
-  const { batch, client, projects, sessions, zone } = props
+  const { batch, client, projects, sessions, overage, zone } = props
   const now = useNow(true, 60_000)
   const today = toLocalParts(now, zone).date
   const isPaid = batch.paidAt !== null
@@ -62,8 +66,9 @@ export function BatchDialog(props: BatchDialogProps) {
   }
   // Days are counted where the batch was billed (older batches: here and now).
   const daysZone = batchZone(batch, zone)
-  const summary = billingSummary(sessions, projects, client, rounding, now, daysZone)
-  const lines = billingLines(sessions, projects, client, rounding, now, daysZone)
+  const { hourly } = overage
+  const summary = billingSummary(sessions, projects, client, rounding, now, daysZone, hourly)
+  const lines = billingLines(sessions, projects, client, rounding, now, daysZone, hourly)
   const projectById = new Map(projects.map((p) => [p.id, p]))
   // A batch for one project: shown in the title, and only that project's time can be added.
   const onlyProject =
@@ -116,6 +121,40 @@ export function BatchDialog(props: BatchDialogProps) {
     })
   }
 
+  /**
+   * What unlocking a session does. Overage is unlocked a month at a time, so
+   * the note says how many sessions go with it and what leaves the batch.
+   */
+  function unlockNote(sessionId: string): string {
+    const session = sessions.find((s) => s.id === sessionId)
+    if (!session?.billedOverage) {
+      return 'Unlocking removes this session from the batch so it can be edited. It becomes unbilled.'
+    }
+    const released = unlockedTogether(session, sessions, hourly)
+    const starts = new Set(
+      released.flatMap((s) => (hourly.months.get(s.id) ?? []).map((m) => m.start)),
+    )
+    const names = monthNames([...starts], zone, now)
+    const project = projectById.get(session.projectId)?.name ?? 'this project'
+    const out = lines.filter(
+      (l) =>
+        l.projectId === session.projectId && l.overageMonth !== null && starts.has(l.overageMonth),
+    )
+    const ms = out.reduce((n, l) => n + l.billedMs, 0)
+    const cents = out.every((l) => l.amountCents !== null)
+      ? out.reduce((n, l) => n + l.amountCents!, 0)
+      : null
+    const figures = `${formatClock(ms)}${cents === null ? '' : ` · ${formatMoney(cents, client.currency)}`}`
+    const which =
+      released.length === 1
+        ? 'this session'
+        : `all ${released.length} ${names} sessions on ${project}`
+    return (
+      `Unlocking this session unlocks ${which} and takes ${names}’s overage (${figures}) out ` +
+      'of this batch.'
+    )
+  }
+
   function save(e: FormEvent) {
     e.preventDefault()
     void run(() => props.onUpdateBatch(batch.id, details()).then(() => {}))
@@ -143,9 +182,15 @@ export function BatchDialog(props: BatchDialogProps) {
             <table className={styles.lines}>
               <tbody>
                 {lines.map((line) => (
-                  <tr key={`${line.projectId}|${line.rateCents}`}>
+                  <tr key={`${line.projectId}|${line.rateCents}|${line.overageMonth}`}>
                     <th scope="row">
                       {projectById.get(line.projectId)?.name ?? 'Unknown Project'}
+                      {line.overageMonth !== null && (
+                        <span className={styles.muted}>
+                          {' '}
+                          · {overageLabel(line.overageMonth, zone, now)}
+                        </span>
+                      )}
                     </th>
                     <td className={styles.muted}>
                       {line.rateCents === null
@@ -217,12 +262,7 @@ export function BatchDialog(props: BatchDialogProps) {
               />
             ))}
           </ul>
-          {unlocking && (
-            <p className={formStyles.note}>
-              Unlocking removes this session from the batch so it can be edited. It becomes
-              unbilled.
-            </p>
-          )}
+          {unlocking && <p className={formStyles.note}>{unlockNote(unlocking)}</p>}
           {!isPaid && adding && (
             <AddSessions
               batch={batch}
@@ -230,10 +270,11 @@ export function BatchDialog(props: BatchDialogProps) {
               project={onlyProject}
               projects={projects}
               unbilledSessions={props.unbilledSessions}
+              overage={overage}
               zone={zone}
               now={now}
-              onAdd={(ids) =>
-                run(() => props.onAddToBatch(batch.id, ids).then(() => setAdding(false)))
+              onAdd={(ids, months) =>
+                run(() => props.onAddToBatch(batch.id, ids, months).then(() => setAdding(false)))
               }
               onCancel={() => setAdding(false)}
             />
@@ -324,9 +365,10 @@ function AddSessions(props: {
   project: Project | undefined
   projects: readonly Project[]
   unbilledSessions: readonly Session[]
+  overage: OverageContext
   zone: string
   now: number
-  onAdd: (ids: string[]) => void
+  onAdd: (ids: string[], overageMonths: string[]) => void
   onCancel: () => void
 }) {
   const candidates = batchCandidates(
@@ -336,6 +378,16 @@ function AddSessions(props: {
     { start: 0, end: Infinity },
     props.project?.id,
   )
+  const own = new Set(
+    props.projects
+      .filter(
+        (p) =>
+          p.clientId === props.client.id &&
+          (props.project === undefined || p.id === props.project.id),
+      )
+      .map((p) => p.id),
+  )
+  const months = props.overage.months.filter((m) => own.has(m.projectId))
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const projectById = new Map(props.projects.map((p) => [p.id, p]))
   function pick(id: string, on: boolean) {
@@ -347,7 +399,16 @@ function AddSessions(props: {
     })
   }
   const drag = useDragTick((id) => picked.has(id), pick)
-  if (candidates.length === 0) {
+  // Sessions an added month brings with it count too.
+  const pickedCount =
+    candidates.filter((s) => picked.has(s.id)).length +
+    monthSessions(
+      months.filter((m) => picked.has(m.key)),
+      props.overage.sessions,
+      props.projects,
+      props.client.id,
+    ).length
+  if (candidates.length === 0 && months.length === 0) {
     return (
       <p className={formStyles.note}>
         No other unbilled time for {props.project?.name ?? props.client.name}.{' '}
@@ -361,9 +422,20 @@ function AddSessions(props: {
     <>
       <ul
         className={styles.sessions}
-        style={rowsStyle(candidates.length)}
+        style={rowsStyle(candidates.length + months.length)}
         aria-label="Unbilled Sessions to Add"
       >
+        {months.map((m) => (
+          <OverageLine
+            key={m.key}
+            month={m}
+            project={projectById.get(m.projectId)}
+            zone={props.zone}
+            now={props.now}
+            onPointerEnter={() => drag.enter(m.key)}
+            before={<SessionTick id={m.key} label="Add" checked={picked.has(m.key)} drag={drag} />}
+          />
+        ))}
         {candidates.map((s) => (
           <SessionLine
             key={s.id}
@@ -384,9 +456,14 @@ function AddSessions(props: {
           size="sm"
           variant="primary"
           disabled={picked.size === 0}
-          onClick={() => props.onAdd([...picked])}
+          onClick={() =>
+            props.onAdd(
+              candidates.filter((s) => picked.has(s.id)).map((s) => s.id),
+              months.filter((m) => picked.has(m.key)).map((m) => m.key),
+            )
+          }
         >
-          Add {picked.size || ''} to batch
+          Add {pickedCount || ''} to Batch
         </Button>
       </div>
     </>
