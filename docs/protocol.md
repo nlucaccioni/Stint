@@ -121,7 +121,8 @@ and at least once a minute.
 - `totals`, all including the running timer up to the moment of sending:
   - `todaySeconds` / `weekSeconds`: all recorded time today / this week, in the
     user's time zone and week start day.
-  - `unbilledSeconds`: billable time not yet in a billing batch.
+  - `unbilledSeconds`: billable time not yet in a billing batch, including finished
+    months' unbilled retainer overage (as on the Billing page).
   - `unbilledAmounts`: the value of that time, one entry per currency (amounts
     in different currencies are never added together). Empty when no rates are
     set. `cents` is in the currency's minor unit.

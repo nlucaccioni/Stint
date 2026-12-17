@@ -145,6 +145,7 @@ A project's budget and fee terms, kept as a history: each record applies from it
 - Duration is derived: `endedAt - startedAt` (or `now - startedAt` if running).
 - A unique partial index guarantees at most one running session: unique on a constant where `endedAt IS NULL AND deletedAt IS NULL`.
 - Phase 3 adds `billedRateCents` (nullable): the effective rate recorded when the session joins a billing batch. This is input data, not a stored total — it keeps past invoices from changing when a rate changes later.
+- `billedOverage` (boolean, default false): set when the session joins a batch as part of a retainer month's overage (§6 "Overage in Billing"), so the batch counts only its overage time. Cleared when it leaves the batch.
 
 ### BillingBatch
 
@@ -211,7 +212,7 @@ All editing is allowed on unbilled sessions:
 - Filters: a client or one of its projects (all clients by default), and billing: All, Billable, Non-Billable, Fixed Fee, Unbilled, Billed, Paid.
   - Billable means time billed by the hour: billable sessions on hourly projects, plus the overage part of retainer sessions (see Fixed-fee projects). A session that's only partly overage is listed with an "Overage" tag showing how much, and only that part counts in the header total.
   - Non-Billable: non-billable sessions on hourly projects. Fixed Fee: all sessions on fixed-fee projects.
-  - Unbilled, Billed and Paid are about billing batches, so they cover hourly projects only (plus any sessions batched before their project became fixed-fee). Overage is invoiced outside Stint and never shows as Unbilled.
+  - Unbilled, Billed and Paid are about billing batches. Unbilled covers sessions on hourly projects outside a batch, and retainer sessions with overage that isn't billed yet. Billed and Paid cover every session in a batch, including a billed month's retainer sessions.
 - Tick sessions with their boxes, or press on one box and drag down or up the list to give every row passed over the same state.
 - The header's total and session count follow the range and filters.
 - Range and filters stay as set until the app restarts.
@@ -221,6 +222,7 @@ All editing is allowed on unbilled sessions:
 
 - Sessions in a billing batch are locked and read-only.
 - A deliberate "Unlock" action (with confirmation) removes a session from its batch so it can be edited.
+- A session billed with a month's overage is tagged "Billed with November Overage" (or "Paid with…"), and its locked dialog explains that billing a month's overage locks all its sessions. Unlocking it unlocks the whole month (see Overage in Billing).
 
 ### Billing batches
 
@@ -231,7 +233,7 @@ All editing is allowed on unbilled sessions:
 - Mark paid: set `paidAt` (date picker, defaults to today). Can be un-marked.
 - Unlock one session (removes it from its batch, with confirmation). Un-bill a whole batch (releases all sessions) only when unpaid; mark it unpaid first.
 - Views: unbilled time per client (hours and amount), outstanding batches (billed, not paid, with days waiting), paid history. Each batch shows its projects under the client ("Website", "Website, App", or "3 Projects"), and the batch dialog lists what was billed per project and rate (time after rounding, amount), like the invoice's lines. Each line's amount is rounded to the cent and the total is their sum.
-- Non-billable time doesn't appear in billing views (it stays in the log and totals). Neither does time on fixed-fee projects, overage included: those are invoiced outside Stint. Sessions already in a batch stay there if their project later becomes fixed-fee.
+- Non-billable time doesn't appear in billing views (it stays in the log and totals). Neither does time on fixed-fee projects, except finished months' retainer overage (see Overage in Billing): fees are invoiced outside Stint. Sessions already in a batch stay there if their project later becomes fixed-fee.
 - Partial payments are out of scope for v1.
 - **Rounding** (setting, off by default): round billed time up or to the nearest 1, 5, 6, 10, 15, 30, or 60 minutes. Applies to billing only; the log and totals always show actual time.
   - What's rounded (setting): each project's total in the batch (default), each project's time per day (days in the user's time zone), or each session. Sessions at different rates are never rounded together, so each rounded group is one invoice line.
@@ -280,6 +282,7 @@ A backup is one SQLite file holding everything in the database: clients, project
 - Changing a rolling budget's reset day starts a new record at the start of the current period under the new reset day. The period before it ends there, so it may be shorter than usual.
 - Editing a `total` budget updates its current record (raising or lowering the cap doesn't start a new one).
 - Changing the period type (one-off ↔ rolling) or the project's billing type (hourly ↔ fixed-fee) starts a new record: at the current period's start for a rolling budget, from now for `total`. So a new one-off fee doesn't count the project's earlier hourly time, even when it's the project's first budget (otherwise a first budget covers all the project's time). A new record never starts before the current one; if it would, the current record is changed instead.
+- A new record never starts inside a month whose overage is billed (it starts when the latest billed month ends instead), so billed overage can't change.
 - Restart Budget starts the new record exactly at the restart time, so the budget bar counts from then (a running session counts only its time after the restart). Only a `total` budget with a cap or fee can be restarted, and the new record stays `total`.
 - Saving the project form without changing the budget saves no budget change. When a save would start a new record, the form says so ("Applies from Dec 1, the start of this period. Earlier periods keep their terms."; for removing a budget, "Ends the budget today. Budget History keeps it.").
 - **Restart Budget** (⋯ menu, `total` budgets only, with confirmation): starts a new record from now, with the same terms or a new cap (and fee, for fixed-fee projects). The bar starts again from 0; earlier time isn't deleted and the previous budget stays in Budget History with its final usage. A running session is split across the two at the restart time for counting. Confirmation: "Restart Budget?" / "The budget bar starts again from 0 today. Your tracked time isn't deleted, and the previous budget stays in Budget History." / Cancel, Restart Budget.
@@ -287,7 +290,7 @@ A backup is one SQLite file holding everything in the database: clients, project
 
 **Budget History** (⋯ menu, on any project with a past or current budget): a dialog listing the project's periods, newest first.
 
-- Rolling budgets: one row per period: dates, time used, cap, over/under (e.g. "+4:30" or "−1:50"), and for retainers the overage time and amount and the effective rate. The current period is included and marked as in progress.
+- Rolling budgets: one row per period: dates, time used, cap, over/under (e.g. "+4:30" or "−1:50"), and for retainers the overage time and amount and the effective rate. The current period is included and marked as in progress. A finished month's overage is tagged Billed or Unbilled, or "1:00 Unbilled" when time was added after it was billed.
 - `total` budgets: one row per budget (each restart), with its dates, final usage, cap, and for fixed-fee projects the fee and effective rate.
 - A summary line above rolling budgets covers the last 6 complete periods (fewer if there aren't 6): "Averaging 22:40 of 20hr over the last 6 months, over in 4 of 6." This is for deciding whether a retainer's hours should change. "of 20hr" is left out when the cap changed during those periods.
 - History starts at the project's first session (a budget covering all time doesn't list the years before it). Every period from then on is listed, including ones with no time. Stretches with no budget aren't listed. Usage and overage are measured exactly as the budget bar and the overage in Totals measure them, so they always agree.
@@ -301,16 +304,20 @@ A project with `billingType` `fixed` is paid a set fee rather than by the hour, 
 - **Effective rate**: (fee + overage amount) ÷ time spent in the period, for `total` since the budget's `startsAt`. Shown on the budget bar's label ("45% of 20h · $222/hr"), or in its place when there's no cap ("31:00 · $64/hr"), and in Budget History. "—" until time is tracked.
 - **Retainer overage** (`month` budget with an hours cap and `overage` `hourly`):
   - Each period's time fills the cap first, in the order it was worked (sessions sorted by start, clipped to the period). Time past the cap is overage. A session that crosses the cap is split at that point for counting.
+  - Sessions billed with the month's overage fill the cap before any others, so time added to a billed month later is new, unbilled overage and the billed figures never change.
   - Its amount is the exact overage time × the effective rate (project rate, else client rate); billing rounding only applies on the Billing page. Without a rate, the overage time shows with "No rate". Until it's billed (see Overage in Billing), it uses the current rate.
   - Unused hours don't roll over to the next period.
-- **Overage in Billing** (Part 3; until then, overage is invoiced outside Stint and the Billing rules above that leave it out apply). Retainer overage is usually invoiced on the following month's retainer invoice, so a finished month's overage is billed through Stint like hourly time, so it can be marked billed and paid:
-  - When a retainer's month ends with overage, the Billing page lists it among the client's unbilled time as one line per project and month: "Monthly Retainer · November Overage · 2:05 · $135.42". The current month, still growing, is never offered.
-  - Adding it to a batch puts all of that month's sessions on the project into the batch, so they lock like any billed session; the batch counts only their overage time. Because every session behind the figure is locked, the billed overage can't change afterwards and nothing extra is stored. Sessions keep `billedRateCents` as usual, so the amount keeps the rate it was billed at.
-  - Billing rounding applies to the month's overage total, as for any billed time.
-  - The client's unbilled total, the Unbilled filter, CSV status and the Local API's unbilled time and amounts include finished months' unbilled overage. Unlocking a session or unbilling the batch makes that month's overage unbilled again.
+- **Overage in Billing**: retainer overage is usually invoiced on the following month's retainer invoice, so a finished month's overage is billed through Stint like hourly time, so it can be marked billed and paid:
+  - A month is finished once it has ended and no timer is running in it. Its overage is counted in the client's unbilled total on the Billing page. The current month, still growing, is never offered.
+  - Create Batch lists each finished month as one row above the sessions: "November Overage · Monthly Retainer · 23 sessions · 2:05". A month is included when its last day is in the chosen dates (the default dates cover everything unbilled). Its overage can also be added to an unpaid batch.
+  - While a month is ticked, a note under it says what billing it locks: "Billing November's overage locks all 23 sessions on Monthly Retainer in November (41:30), including time within the included hours, so the overage can't change after it's billed."
+  - Billing it puts all of that month's sessions on the project into the batch, marked `billedOverage`, so they lock like any billed session (Billable flag or not); the batch counts only their overage time. Because every session behind the figure is locked and fills the cap first, the billed overage can't change afterwards and no total is stored. Sessions keep `billedRateCents` as usual, so the amount keeps the rate it was billed at.
+  - The batch shows one line per month: "Monthly Retainer · November Overage · 2:05 · $135.42". The month's overage is rounded once as a total, whatever the rounding setting covers.
+  - Unlocking any of the month's sessions unlocks the whole month, with confirmation: "Unlocking this session unlocks all 23 November sessions on Monthly Retainer and takes November's overage (2:05 · $135.42) out of this batch." Un-billing the batch releases it too. The month's overage is then unbilled again.
+  - The Unbilled filter, CSV and the Local API's `unbilledSeconds` and `unbilledAmounts` include finished months' unbilled overage. A billed session's CSV status is its batch status, and its overage column shows its overage time.
   - Months whose overage is 0 have nothing to bill and are never listed.
 - Changing a project from hourly to fixed-fee asks for the fee and period. If it has unbilled billable time, the dialog says how much will leave Billing. Sessions aren't changed. Changing back to hourly keeps the Budget records (the fee is ignored while hourly), and the project's time returns to Billing.
-- Local API: a running session on a fixed-fee project is sent with `billable: false` and `rate: null`, and its time isn't in `unbilledSeconds`. No protocol change.
+- Local API: a running session on a fixed-fee project is sent with `billable: false` and `rate: null`, and its time isn't in `unbilledSeconds` (a month's overage is counted once the month is finished). No protocol change.
 
 ### Totals & reporting
 
@@ -320,7 +327,7 @@ A project with `billingType` `fixed` is paid a set fee rather than by the hour, 
 - Amounts = hours × effective rate (project rate, else client rate). Fixed-fee time adds no amount except its overage, at its exact time × the effective rate, as everywhere outside the Billing page. Time billed before a project became fixed-fee stays billable at its billed rate. Fees aren't added to Totals.
 - With the Billable filter, Totals shows exactly the time billed by the hour: hourly billable time plus retainer overage, clipped the same way.
 - Amounts in different currencies are never summed together; money totals are grouped by currency.
-- CSV export of sessions for any range (include client, project, start, end, duration, note, billing status, batch reference, and for fixed-fee projects "Fixed Fee" as the billing status and the session's overage duration). Cells beginning with `=`, `+`, `-`, or `@` are escaped so spreadsheet apps don't evaluate them as formulas.
+- CSV export of sessions for any range (include client, project, start, end, duration, note, billing status, batch reference, and for fixed-fee projects "Fixed Fee" as the billing status of unbilled sessions and the session's overage duration). Cells beginning with `=`, `+`, `-`, or `@` are escaped so spreadsheet apps don't evaluate them as formulas.
 
 ---
 
