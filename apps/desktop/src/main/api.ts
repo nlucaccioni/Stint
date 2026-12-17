@@ -174,6 +174,11 @@ const budget = z
     overage: z.enum(['none', 'hourly']),
   })
   .nullable()
+const budgetRestart = z.strictObject({
+  capMinutes: z.number().nullable(),
+  capCents: z.number().nullable(),
+  feeCents: z.number().nullable(),
+})
 const billingType = z.enum(['hourly', 'fixed'])
 
 const clientInput = z.strictObject({ name, color, hourlyRateCents: rate, currency: z.string() })
@@ -526,16 +531,17 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     listBudgets: () => listBudgets(db),
 
     restartBudget: (...args) => {
-      const [projectId, terms] = z.tuple([id, budget.unwrap()]).parse(args)
+      const [projectId, changes] = z.tuple([id, budgetRestart]).parse(args)
       const project = existingProject(projectId)
+      const c = ctx()
       const record = restartBudget(
         {
           projectId,
           billingType: project.billingType,
-          current: budgetAt(listBudgets(db), projectId, ctx().now),
-          terms,
+          current: budgetAt(listBudgets(db), projectId, c.now),
+          changes,
         },
-        ctx(),
+        c,
       )
       assertBudgetHasRate(record, project, existingClient(project.clientId))
       insertBudget(db, record)

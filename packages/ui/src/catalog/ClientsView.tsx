@@ -5,16 +5,15 @@
 import { useState, type CSSProperties } from 'react'
 import {
   budgetAt,
-  isEmptyBudget,
+  hasBudget,
   favoriteSlot,
   formatHoursMinutes,
   formatMoney,
   projectSessionsToConvert,
   projectSummaries,
   sessionDuration,
-  toHoursInput,
   type Budget,
-  type BudgetTerms,
+  type BudgetRestart,
   type BudgetUsage,
   type Client,
   type ClientEdits,
@@ -47,6 +46,7 @@ import { ClientForm } from './ClientForm'
 import { ConfirmDelete, type DeleteTarget } from './ConfirmDelete'
 import { ProjectForm } from './ProjectForm'
 import { BudgetHistory } from './BudgetHistory'
+import { capText } from './budgetFormat'
 import { RestartBudget } from './RestartBudget'
 import { TimeStack } from './TimeStack'
 import styles from './ClientsView.module.css'
@@ -96,7 +96,7 @@ export interface ClientsViewProps {
   onMoveClient: (id: string, beforeId: string | null) => Promise<unknown>
   onMoveProject: (id: string, beforeId: string | null) => Promise<unknown>
   /** Restart Budget in a project's ⋯ menu (one-off budgets). */
-  onRestartBudget: (projectId: string, terms: BudgetTerms) => Promise<unknown>
+  onRestartBudget: (projectId: string, changes: BudgetRestart) => Promise<unknown>
   /** "Show Time" in a ⋯ menu: the Time tab, filtered to that client or project. */
   onShowTime: (scope: ScopeFilter) => void
 }
@@ -115,7 +115,9 @@ export function ClientsView(props: ClientsViewProps) {
   const [showArchived, setShowArchived] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Budgets: a restart starts a record "now", which this page must see straight away.
-  const now = useNow(props.runningProjectId !== null, 1000, props.budgets)
+  // Every second while a timer runs, else every minute (budget periods roll over at
+  // midnight). Budgets: a restart starts a record "now", which must show straight away.
+  const now = useNow(true, props.runningProjectId !== null ? 1000 : 60_000, props.budgets)
 
   const summaries = projectSummaries({
     sessions: props.sessions,
@@ -126,9 +128,13 @@ export function ClientsView(props: ClientsViewProps) {
     zone: props.zone,
   })
   // Projects with a budget, now or in the past, for Budget History.
+  const billingTypes = new Map(projects.map((p) => [p.id, p.billingType]))
   const withHistory = new Set(
     props.budgets
-      .filter((b) => b.deletedAt === null && b.startsAt <= now && !isEmptyBudget(b))
+      .filter((b) => {
+        const type = billingTypes.get(b.projectId)
+        return b.deletedAt === null && b.startsAt <= now && !!type && hasBudget(b, type)
+      })
       .map((b) => b.projectId),
   )
   const hasArchived = clients.some((c) => c.archived) || projects.some((p) => p.archived)
@@ -303,7 +309,6 @@ export function ClientsView(props: ClientsViewProps) {
           client={editing.client}
           budgets={props.budgets}
           sessions={props.sessions}
-          now={now}
           zone={props.zone}
           onClose={close}
         />
@@ -589,8 +594,7 @@ function BudgetBar({ usage, currency }: { usage: BudgetUsage; currency: string }
   const fixed = usage.billingType === 'fixed'
   const parts: string[] = []
   if (cap) {
-    const amount =
-      cap.unit === 'minutes' ? `${toHoursInput(cap.amount)}hr` : formatMoney(cap.amount, currency)
+    const amount = capText(cap, currency)
     // An hourly project's budget says what it is; a fixed fee's pill already does.
     const kind = fixed
       ? ''

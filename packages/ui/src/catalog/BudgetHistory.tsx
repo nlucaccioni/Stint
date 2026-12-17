@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Budget History, from a project's ⋯ menu (SPEC.md §6 "History"): how each period
 // of a rolling budget went, or each one-off budget (every restart), newest first.
+import { useMemo, useState } from 'react'
 import {
   budgetHistory,
   formatHoursMinutes,
   formatMoney,
-  toHoursInput,
-  type BudgetCap,
+  toLocalParts,
   type BudgetUsage,
   type BudgetUsageInput,
   type RecentPeriods,
@@ -14,20 +14,27 @@ import {
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Tag } from '../components/Tag'
+import { capText, overageText } from './budgetFormat'
 import formStyles from './Form.module.css'
 import styles from './BudgetHistory.module.css'
 
-export interface BudgetHistoryProps extends BudgetUsageInput {
+export interface BudgetHistoryProps extends Omit<BudgetUsageInput, 'now'> {
   onClose: () => void
 }
 
 export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
-  const { rows, recent } = budgetHistory(input)
-  const currency = input.client.currency
-  const fixed = input.project.billingType === 'fixed'
+  const { project, client, budgets, sessions, zone } = input
+  // Measured once, as of opening: only the current row would change while it's open.
+  const [openedAt] = useState(() => Date.now())
+  const { rows, recent } = useMemo(
+    () => budgetHistory({ project, client, budgets, sessions, zone, now: openedAt }),
+    [project, client, budgets, sessions, zone, openedAt],
+  )
+  const currency = client.currency
+  const fixed = project.billingType === 'fixed'
   const showOverage = rows.some((r) => r.overage !== null)
   const showFee = fixed && rows.some((r) => r.budget.feeCents !== null)
-  const thisYear = new Date(input.now).getFullYear()
+  const dates = dateLabeler(zone, openedAt)
 
   return (
     <Dialog title={`Budget History: ${input.project.name}`} onClose={onClose} wide>
@@ -72,7 +79,7 @@ export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
                   <tr key={`${row.budget.id}:${row.range.start}`}>
                     <th scope="row">
                       <span className={styles.dates}>
-                        {dates(row, thisYear)}
+                        {dates(row)}
                         {row.inProgress && <Tag>In Progress</Tag>}
                       </span>
                     </th>
@@ -87,11 +94,7 @@ export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
                           ? '—'
                           : row.overage.ms === 0
                             ? '0:00'
-                            : `${formatHoursMinutes(row.overage.ms)} · ${
-                                row.overage.cents === null
-                                  ? 'No rate'
-                                  : formatMoney(row.overage.cents, currency)
-                              }`}
+                            : overageText(row.overage, currency)}
                       </td>
                     )}
                     {showFee && (
@@ -137,12 +140,6 @@ function summaryLine(recent: RecentPeriods, currency: string): string {
   return `Averaging ${amount(recent.averageUsed)}${of} over ${span}, over in ${recent.overCount} of ${recent.count}.`
 }
 
-function capText(cap: BudgetCap, currency: string): string {
-  return cap.unit === 'minutes'
-    ? `${toHoursInput(cap.amount)}hr`
-    : formatMoney(cap.amount, currency)
-}
-
 function used(row: BudgetUsage, currency: string): string {
   if (row.cap?.unit === 'cents')
     return row.used === null ? 'No rate' : formatMoney(row.used, currency)
@@ -162,28 +159,37 @@ function overUnder(row: BudgetUsage, currency: string): string {
   const sign = diff > 0 ? '+' : diff < 0 ? '−' : ''
   const size =
     row.cap.unit === 'minutes'
-      ? formatHoursMinutes(Math.abs(row.spentMs - row.cap.amount * 60_000))
+      ? formatHoursMinutes(Math.abs(diff) * 60_000)
       : formatMoney(Math.abs(diff), currency)
   return sign + size
 }
 
-/** "Nov 1 – 30", "Oct 15 – Nov 14", "Since Jun 3"; the year when it isn't this year's. */
-function dates(row: BudgetUsage, thisYear: number): string {
-  const start = new Date(row.range.start)
-  if (row.range.end === Infinity) return `Since ${day(start, thisYear)}`
-  const last = new Date(row.range.end - 1)
-  const sameMonth =
-    start.getMonth() === last.getMonth() && start.getFullYear() === last.getFullYear()
-  const end = sameMonth
-    ? String(last.getDate()) + (last.getFullYear() === thisYear ? '' : `, ${last.getFullYear()}`)
-    : day(last, thisYear)
-  return `${day(start, thisYear, sameMonth)} – ${end}`
-}
-
-function day(d: Date, thisYear: number, dropYear = false): string {
-  return new Intl.DateTimeFormat(undefined, {
+/**
+ * Labels a row's dates in `zone`: "Nov 1 – 30", "Oct 15 – Nov 14", "Since Jun 3",
+ * with the year when it isn't this year's.
+ */
+function dateLabeler(zone: string, now: number): (row: BudgetUsage) => string {
+  const short = new Intl.DateTimeFormat(undefined, {
     month: 'short',
     day: 'numeric',
-    year: d.getFullYear() === thisYear || dropYear ? undefined : 'numeric',
-  }).format(d)
+    timeZone: zone,
+  })
+  const long = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: zone,
+  })
+  const ymd = (ms: number) => toLocalParts(ms, zone).date // "2026-11-30"
+  const thisYear = ymd(now).slice(0, 4)
+  const label = (ms: number) => (ymd(ms).startsWith(thisYear) ? short : long).format(ms)
+  return (row) => {
+    const { start, end } = row.range
+    if (end === Infinity) return `Since ${label(start)}`
+    const first = ymd(start)
+    const last = ymd(end - 1)
+    if (first.slice(0, 7) !== last.slice(0, 7)) return `${label(start)} – ${label(end - 1)}`
+    const year = last.startsWith(thisYear) ? '' : `, ${last.slice(0, 4)}`
+    return `${short.format(start)} – ${Number(last.slice(8))}${year}`
+  }
 }

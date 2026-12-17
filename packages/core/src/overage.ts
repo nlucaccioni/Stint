@@ -5,7 +5,7 @@
 // order it was worked, and the rest is overage. Overage is kept as the spans of
 // each session past the cap, so any range (a day, a custom week) can be clipped
 // to it like ordinary time.
-import { budgetRange, projectBudgets, retainerOverage } from './budget'
+import { budgetPeriodAt, projectBudgets, retainerOverage } from './budget'
 import { isLocked } from './billing'
 import { clippedDuration } from './time'
 import type { Budget, Project, Session, TimeRange } from './types'
@@ -76,21 +76,15 @@ function overageSpans(
   const end = s.endedAt ?? now
   let t = s.startedAt
   while (t < end) {
-    const index = records.findLastIndex((b) => b.startsAt <= t)
-    const record = index === -1 ? null : records[index]!
-    const nextStart = records[index + 1]?.startsAt ?? Infinity
-    if (!record || !retainerOverage(record)) {
-      // Nothing to count until the next record starts.
-      t = Math.min(end, nextStart)
-      continue
+    const { record, range } = budgetPeriodAt(records, t, zone)
+    const pieceEnd = Math.min(end, range.end)
+    if (record && retainerOverage(record)) {
+      const key = `${record.id}:${range.start}`
+      const before = used.get(key) ?? 0
+      const overFrom = t + Math.max(0, record.capMinutes * 60_000 - before)
+      if (overFrom < pieceEnd) spans.push({ start: overFrom, end: pieceEnd })
+      used.set(key, before + (pieceEnd - t))
     }
-    const period = budgetRange(record, t, zone)
-    const pieceEnd = Math.min(end, period.end, nextStart)
-    const key = `${record.id}:${period.start}`
-    const before = used.get(key) ?? 0
-    const overFrom = t + Math.max(0, record.capMinutes * 60_000 - before)
-    if (overFrom < pieceEnd) spans.push({ start: overFrom, end: pieceEnd })
-    used.set(key, before + (pieceEnd - t))
     t = pieceEnd
   }
   return spans

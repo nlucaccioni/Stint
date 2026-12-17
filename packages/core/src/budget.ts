@@ -55,7 +55,7 @@ export function validBudgetTerms(terms: BudgetTerms | null, billingType: Billing
     throw new StintError('invalid-budget', 'Unknown overage setting.')
   }
   // An hourly project keeps a fee it had (ignored while hourly), so switching back restores it.
-  if (billingType === 'hourly') return pickTerms({ ...terms, resetDay })
+  if (billingType === 'hourly') return budgetTerms({ ...terms, resetDay })
 
   if (terms.feeCents === null) throw new StintError('invalid-budget', 'Enter the fee.')
   if (terms.capCents !== null) {
@@ -65,19 +65,37 @@ export function validBudgetTerms(terms: BudgetTerms | null, billingType: Billing
     throw new StintError('invalid-budget', 'A fixed fee is one-off or monthly.')
   }
   const overage = terms.period === 'month' && terms.capMinutes !== null ? terms.overage : 'none'
-  return pickTerms({ ...terms, resetDay, overage })
+  return budgetTerms({ ...terms, resetDay, overage })
 }
 
+/** The fields that make up a budget's terms (the rest of a record is identity and sync). */
+const TERM_KEYS = [
+  'capMinutes',
+  'capCents',
+  'period',
+  'resetDay',
+  'feeCents',
+  'overage',
+] as const satisfies readonly (keyof BudgetTerms)[]
+
 /** Just the terms, without a record's other fields (id, startsAt, sync fields). */
-function pickTerms(t: BudgetTerms): BudgetTerms {
-  return {
-    capMinutes: t.capMinutes,
-    capCents: t.capCents,
-    period: t.period,
-    resetDay: t.resetDay,
-    feeCents: t.feeCents,
-    overage: t.overage,
-  }
+export function budgetTerms(t: BudgetTerms): BudgetTerms {
+  return Object.fromEntries(TERM_KEYS.map((k) => [k, t[k]])) as unknown as BudgetTerms
+}
+
+function sameTerms(a: BudgetTerms, b: BudgetTerms): boolean {
+  return TERM_KEYS.every((k) => a[k] === b[k])
+}
+
+/**
+ * True when the terms give the project a budget to measure: a cap, or a fixed-fee
+ * project's fee. (An hourly project may keep a dormant fee; that alone isn't one.)
+ */
+export function hasBudget(terms: BudgetTerms, billingType: BillingType): boolean {
+  return (
+    terms.capMinutes !== null ||
+    (billingType === 'fixed' ? terms.feeCents !== null : terms.capCents !== null)
+  )
 }
 
 function validAmount(value: number | null, max: number, message: string): void {
@@ -156,6 +174,29 @@ export function budgetRange(
   }
 }
 
+/**
+ * The stretch of budget time that `t` falls in, given a project's records in
+ * order (projectBudgets): the record in effect and its period around `t`, clipped
+ * to the record's start and the next record's. Before the first record, `record`
+ * is null and the range runs to the first record. Budget History, the budget bar
+ * and retainer overage all walk time with this, so they always agree.
+ */
+export function budgetPeriodAt(
+  records: readonly Budget[],
+  t: number,
+  zone: string,
+): { record: Budget | null; range: TimeRange } {
+  const index = records.findLastIndex((b) => b.startsAt <= t)
+  const nextStart = records[index + 1]?.startsAt ?? Infinity
+  if (index === -1) return { record: null, range: { start: t, end: nextStart } }
+  const record = records[index]!
+  const period = budgetRange(record, t, zone)
+  return {
+    record,
+    range: { start: Math.max(period.start, record.startsAt), end: Math.min(period.end, nextStart) },
+  }
+}
+
 /** How saving new terms changes a project's budget records (SPEC.md §6 "History"). */
 export type BudgetEdit =
   /** Nothing to save. */
@@ -184,44 +225,34 @@ export interface BudgetEditInput {
  *   current period (updating the current record if it already starts there).
  * - A new reset day, period (one-off ↔ rolling) or billing type starts a new
  *   record: at the current period's start for a rolling budget, now for `total`.
+ * - A project's first budget covers all its time, unless the billing type changes too.
  * - Editing a `total` budget updates it; removing any budget starts an empty
  *   record (from the period's start, or now for `total`), so history stays.
  */
 export function planBudgetEdit(input: BudgetEditInput): BudgetEdit {
-  const { current, next, now, zone } = input
-  if (!current) return isEmptyBudget(next) ? { kind: 'none' } : { kind: 'insert', startsAt: 0 }
-  if (sameTerms(current, next) && !input.billingTypeChanged) return { kind: 'none' }
-
-  // An hourly project's "no budget" may still carry a fee it keeps for later.
-  const removed =
-    input.billingType === 'hourly' && next.capMinutes === null && next.capCents === null
-  let startsAt: number | null
-  if (removed) {
-    startsAt = current.period === 'total' ? now : budgetRange(current, now, zone).start
-  } else if (
-    input.billingTypeChanged ||
-    current.period !== next.period ||
-    (next.period !== 'total' && current.resetDay !== next.resetDay)
-  ) {
-    startsAt =
-      next.period === 'total' ? now : budgetRange({ ...next, startsAt: 0 }, now, zone).start
-  } else {
-    startsAt = next.period === 'total' ? null : budgetRange(current, now, zone).start
+  const { current, next, billingType, now, zone } = input
+  // Where a new record would start under these terms: the current period's start, or now.
+  const periodStart = (t: BudgetTerms) =>
+    t.period === 'total' ? now : budgetRange({ ...t, startsAt: 0 }, now, zone).start
+  if (!current) {
+    if (!hasBudget(next, billingType)) return { kind: 'none' }
+    // A first budget covers all the project's time, unless it comes with a new
+    // billing type: then the fee counts from now, not the hourly time before it.
+    return { kind: 'insert', startsAt: input.billingTypeChanged ? periodStart(next) : 0 }
   }
+  if (sameTerms(current, next) && !input.billingTypeChanged) return { kind: 'none' }
+  const startsAt = !hasBudget(next, billingType)
+    ? periodStart(current) // removed
+    : input.billingTypeChanged ||
+        current.period !== next.period ||
+        (next.period !== 'total' && current.resetDay !== next.resetDay)
+      ? periodStart(next)
+      : next.period === 'total'
+        ? null // a one-off budget is edited in place
+        : periodStart(current)
   // A record that already starts there (or later) is the one to change.
   if (startsAt === null || startsAt <= current.startsAt) return { kind: 'update' }
   return { kind: 'insert', startsAt }
-}
-
-function sameTerms(a: BudgetTerms, b: BudgetTerms): boolean {
-  return (
-    a.capMinutes === b.capMinutes &&
-    a.capCents === b.capCents &&
-    a.period === b.period &&
-    a.resetDay === b.resetDay &&
-    a.feeCents === b.feeCents &&
-    a.overage === b.overage
-  )
 }
 
 /** True when the terms describe a retainer that charges hourly past its included hours. */
@@ -290,13 +321,9 @@ export interface BudgetUsageInput {
  * budgetHistory, measured the same way.
  */
 export function budgetUsage(input: BudgetUsageInput): BudgetUsage | null {
-  const { project, now } = input
-  const budget = budgetAt(input.budgets, project.id, now)
-  if (!budget) return null
-  const period = budgetRange(budget, now, input.zone)
-  // A record that starts partway through a period (e.g. after a restart) counts from its start.
-  const range = { start: Math.max(period.start, budget.startsAt), end: period.end }
-  return measure(input, projectSessions(input), budget, range, true)
+  const records = projectBudgets(input.budgets, input.project.id)
+  const { record, range } = budgetPeriodAt(records, input.now, input.zone)
+  return record && measure(input, projectSessions(input), record, range, true)
 }
 
 export interface BudgetHistory {
@@ -329,32 +356,21 @@ export interface RecentPeriods {
 export function budgetHistory(input: BudgetUsageInput): BudgetHistory {
   const { now, zone } = input
   const sessions = projectSessions(input)
-  const firstWork = sessions.reduce((t, s) => Math.min(t, s.startedAt), now)
-  const records = projectBudgets(input.budgets, input.project.id).filter((b) => b.startsAt <= now)
+  const records = projectBudgets(input.budgets, input.project.id)
   const rows: BudgetUsage[] = []
-  records.forEach((record, i) => {
-    const nextStart = records[i + 1]?.startsAt ?? Infinity
-    const add = (range: TimeRange) => {
-      const inProgress = range.start <= now && now < range.end
-      const row = measure(input, sessions, record, range, inProgress)
+  // From the first session (or now, with none) through the current period.
+  let t = sessions.reduce((min, s) => Math.min(min, s.startedAt), now)
+  while (t <= now) {
+    const { record, range } = budgetPeriodAt(records, t, zone)
+    if (record) {
+      // A project's first record covers all time (starts at 0): shown from the first session.
+      const shown =
+        record.period === 'total' && record.startsAt === 0 ? { start: t, end: range.end } : range
+      const row = measure(input, sessions, record, shown, shown.end > now)
       if (row) rows.push(row)
     }
-    if (record.period === 'total') {
-      // Shown from the first session when the record predates it (e.g. one covering all time).
-      add({ start: Math.max(record.startsAt, Math.min(firstWork, nextStart)), end: nextStart })
-      return
-    }
-    let t = Math.max(record.startsAt, firstWork)
-    while (t < nextStart && t <= now) {
-      const period = budgetRange(record, t, zone)
-      const range = {
-        start: Math.max(period.start, record.startsAt),
-        end: Math.min(period.end, nextStart),
-      }
-      add(range)
-      t = range.end
-    }
-  })
+    t = range.end
+  }
   rows.reverse()
   return { rows, recent: recentPeriods(rows) }
 }
@@ -403,7 +419,7 @@ function measure(
       : budget.capCents !== null && !fixed
         ? { unit: 'cents', amount: budget.capCents }
         : null
-  if (!cap && !(fixed && budget.feeCents !== null)) return null
+  if (!hasBudget(budget, project.billingType)) return null
   const rate = effectiveRate(project, client)
   // An hours cap measures time spent, billable or not; money only comes from billable time.
   const billableOnly = cap?.unit === 'cents'

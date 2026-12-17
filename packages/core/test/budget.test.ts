@@ -461,6 +461,21 @@ describe('budgetHistory', () => {
     expect(recent).toBeNull()
   })
 
+  it('leaves out a one-off budget that ended before the first session', () => {
+    const { rows } = budgetHistory({
+      project: project(),
+      client: client(),
+      budgets: [
+        budget({ id: 'b1', ...hours(10), startsAt: 0 }),
+        budget({ id: 'b2', ...hours(10), startsAt: at(2026, 9, 10) }),
+      ],
+      sessions: [work('a', 2026, 9, 15, 2)],
+      now: at(2026, 9, 20),
+      zone,
+    })
+    expect(rows.map((r) => [r.range.start, r.spentMs / HOUR])).toEqual([[at(2026, 9, 10), 2]])
+  })
+
   it('leaves out stretches with no budget', () => {
     const { rows } = budgetHistory({
       project: project(),

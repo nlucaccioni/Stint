@@ -8,6 +8,7 @@ import {
   NO_BUDGET,
   parseHours,
   parseMoney,
+  hasBudget,
   planBudgetEdit,
   toHoursInput,
   toMoneyInput,
@@ -27,6 +28,7 @@ import { WeekStartContext } from '../components/DateInput'
 import { Dialog } from '../components/Dialog'
 import { CheckBox, Field } from '../components/Field'
 import { Select } from '../components/Select'
+import { capInput } from './budgetFormat'
 import styles from './Form.module.css'
 import { useSubmit } from './useSubmit'
 
@@ -106,13 +108,7 @@ export function ProjectForm({
   const [unit, setUnit] = useState<BudgetUnit>(
     initial?.capMinutes != null ? 'minutes' : initial?.capCents != null ? 'cents' : 'none',
   )
-  const [amount, setAmount] = useState(
-    initial?.capMinutes != null
-      ? toHoursInput(initial.capMinutes)
-      : initial?.capCents != null
-        ? toMoneyInput(initial.capCents, client.currency)
-        : '',
-  )
+  const [amount, setAmount] = useState(capInput(initial, client.currency))
   const [period, setPeriod] = useState<BudgetPeriod>(initial?.period ?? 'total')
   // Weekly and monthly reset days are kept apart so switching back and forth keeps each.
   const [weekDay, setWeekDay] = useState(
@@ -199,23 +195,30 @@ export function ProjectForm({
     } catch {
       return null
     }
-    const now = openedAt
     const plan = planBudgetEdit({
       current: initial,
       next,
       billingType,
       billingTypeChanged: billingType !== project.billingType,
-      now,
+      now: openedAt,
       zone,
     })
+    // A first budget that covers all the project's time needs no explaining.
     if (plan.kind !== 'insert' || plan.startsAt === 0) return null
-    if (plan.startsAt === now) return 'Starts a new budget today. Earlier time keeps the old terms.'
+    const removed = !hasBudget(next, billingType)
+    if (plan.startsAt === openedAt) {
+      return removed
+        ? 'Ends the budget today. Budget History keeps it.'
+        : 'Starts a new budget today. Earlier time keeps the old terms.'
+    }
     const date = new Intl.DateTimeFormat(undefined, {
       month: 'short',
       day: 'numeric',
       timeZone: zone,
     }).format(plan.startsAt)
-    return `Applies from ${date}, the start of this period. Earlier periods keep their terms.`
+    return removed
+      ? `Ends the budget from ${date}, the start of this period. Budget History keeps earlier periods.`
+      : `Applies from ${date}, the start of this period. Earlier periods keep their terms.`
   }
   const note = historyNote()
 

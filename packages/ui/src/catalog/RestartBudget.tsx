@@ -6,16 +6,16 @@ import { useState, type FormEvent } from 'react'
 import {
   parseHours,
   parseMoney,
-  toHoursInput,
   toMoneyInput,
   type Budget,
-  type BudgetTerms,
+  type BudgetRestart,
   type Client,
   type Project,
 } from '@stint/core'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
+import { capInput } from './budgetFormat'
 import styles from './Form.module.css'
 import { useSubmit } from './useSubmit'
 
@@ -24,51 +24,34 @@ export interface RestartBudgetProps {
   project: Project
   /** The one-off budget being restarted; its terms fill the fields. */
   budget: Budget
-  onRestart: (terms: BudgetTerms) => Promise<unknown>
+  onRestart: (changes: BudgetRestart) => Promise<unknown>
   onClose: () => void
 }
 
 export function RestartBudget({ client, project, budget, onRestart, onClose }: RestartBudgetProps) {
   const fixed = project.billingType === 'fixed'
   const money = !fixed && budget.capCents !== null
-  const [cap, setCap] = useState(
-    budget.capMinutes !== null
-      ? toHoursInput(budget.capMinutes)
-      : budget.capCents !== null
-        ? toMoneyInput(budget.capCents, client.currency)
-        : '',
-  )
+  const [cap, setCap] = useState(capInput(budget, client.currency))
   const [fee, setFee] = useState(
     budget.feeCents !== null ? toMoneyInput(budget.feeCents, client.currency) : '',
   )
   const { saving, error, run } = useSubmit()
-  // Only the terms go to the API (it refuses a record's other fields).
-  const kept = {
-    period: budget.period,
-    resetDay: budget.resetDay,
-    overage: budget.overage,
-    feeCents: budget.feeCents,
-  }
 
-  function terms(): BudgetTerms {
+  function changes(): BudgetRestart {
     if (fixed) {
       const feeCents = parseMoney(fee, client.currency)
       if (feeCents === null) throw new Error('Enter the fee.')
-      return { ...kept, capMinutes: parseHours(cap), capCents: null, feeCents }
+      return { capMinutes: parseHours(cap), capCents: null, feeCents }
     }
     const amount = money ? parseMoney(cap, client.currency) : parseHours(cap)
     if (amount === null) throw new Error('Enter the budget.')
-    return {
-      ...kept,
-      capMinutes: money ? null : amount,
-      capCents: money ? amount : null,
-    }
+    return { capMinutes: money ? null : amount, capCents: money ? amount : null, feeCents: null }
   }
 
   function submit(e: FormEvent) {
     e.preventDefault()
     void run(async () => {
-      await onRestart(terms())
+      await onRestart(changes())
       onClose()
     })
   }

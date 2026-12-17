@@ -158,9 +158,9 @@ describe('projects', () => {
       api.updateProject(project.id, { billingType: 'fixed', budget: retainer }).billingType,
     ).toBe('fixed')
     expect(api.updateProject(project.id, { billingType: 'hourly' }).billingType).toBe('hourly')
-    // Switching starts a record for this month with the same terms; the fee is kept.
+    // The retainer started this month (not all time, as it came with the switch);
+    // switching back within the month changes that record, keeping the fee.
     expect(api.listBudgets()).toEqual([
-      expect.objectContaining({ startsAt: 0, ...retainer }),
       expect.objectContaining({ startsAt: Date.UTC(2026, 2, 1), ...retainer }),
     ])
     // Going back to fixed-fee needs nothing more: the fee is still there.
@@ -178,12 +178,13 @@ describe('projects', () => {
       budget: total,
     })
     clock += 60_000
-    const record = api.restartBudget(project.id, { ...total, capMinutes: 900 })
+    const restart = { capMinutes: 900, capCents: null, feeCents: null }
+    const record = api.restartBudget(project.id, restart)
     expect(record).toMatchObject({ startsAt: clock, capMinutes: 900 })
     expect(api.listBudgets().map((b) => b.capMinutes)).toEqual([600, 900])
     // A rolling budget can't be restarted.
     api.updateProject(project.id, { budget: { ...total, period: 'month' } })
-    expect(toResult(() => api.restartBudget(project.id, total))).toMatchObject({
+    expect(toResult(() => api.restartBudget(project.id, restart))).toMatchObject({
       ok: false,
       error: { code: 'invalid-budget' },
     })

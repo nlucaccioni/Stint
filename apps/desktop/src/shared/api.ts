@@ -12,7 +12,7 @@ import type {
   BatchEdits,
   BillingBatch,
   Budget,
-  BudgetTerms,
+  BudgetRestart,
   Client,
   ClientEdits,
   IdleChoice,
@@ -142,8 +142,8 @@ export interface StintApi {
   listProjects(): Promise<Project[]>
   /** Budget records of all live projects (SPEC.md §5 Budget). */
   listBudgets(): Promise<Budget[]>
-  /** Restart a one-off budget from now, with these terms (SPEC.md §6 "History"). */
-  restartBudget(projectId: string, terms: BudgetTerms): Promise<Budget>
+  /** Restart a one-off budget from now, with this cap and fee (SPEC.md §6 "History"). */
+  restartBudget(projectId: string, changes: BudgetRestart): Promise<Budget>
   createProject(input: ProjectInput): Promise<Project>
   /**
    * `moveTime`: when Billable changes, also change the project's unbilled time to

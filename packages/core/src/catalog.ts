@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Creating and editing clients and projects. Each function validates, then returns
 // a complete record (new) or the fields to change (edit), stamped with sync fields.
-import { isEmptyBudget, planBudgetEdit, validBudgetTerms } from './budget'
+import { budgetTerms, hasBudget, planBudgetEdit, validBudgetTerms } from './budget'
 import { newId as defaultNewId } from './ids'
 import { keyBetween } from './order'
 import type { ChangeContext } from './changes'
@@ -86,7 +86,7 @@ export function newProject(
   const terms = validBudgetTerms(input.budget ?? null, billingType)
   return {
     project,
-    budget: isEmptyBudget(terms) ? null : newBudget(project.id, 0, terms, ctx),
+    budget: !hasBudget(terms, billingType) ? null : newBudget(project.id, 0, terms, ctx),
   }
 }
 
@@ -124,11 +124,7 @@ export interface BudgetChangeInput {
  */
 export function budgetChange(input: BudgetChangeInput, ctx: ChangeContext): BudgetChange | null {
   const { current } = input
-  if (input.terms === undefined && !(input.billingTypeChanged && current)) {
-    // Still check a fixed-fee project has its fee (e.g. when only the billing type changed).
-    validBudgetTerms(current, input.billingType)
-    return null
-  }
+  // Unchanged terms are re-checked too: a project becoming fixed-fee needs its fee.
   const next = validBudgetTerms(
     input.terms === undefined ? current : input.terms,
     input.billingType,
@@ -151,26 +147,28 @@ export function budgetChange(input: BudgetChangeInput, ctx: ChangeContext): Budg
   }
 }
 
+/** What Restart Budget may change: the cap, and a fixed-fee project's fee. */
+export type BudgetRestart = Pick<BudgetTerms, 'capMinutes' | 'capCents' | 'feeCents'>
+
 /**
- * Restart Budget (SPEC.md §6 "History"): a `total` budget starts again from now,
- * with the same terms or new ones. Earlier time stays with the previous record.
+ * Restart Budget (SPEC.md §6 "History"): a one-off budget starts again from now,
+ * with the same terms or a new cap and fee. Earlier time stays with the previous record.
  */
 export function restartBudget(
   input: {
     projectId: string
     billingType: BillingType
     current: Budget | null
-    terms: BudgetTerms
+    changes: BudgetRestart
   },
   ctx: ChangeContext,
 ): Budget {
-  if (!input.current || input.current.period !== 'total' || isEmptyBudget(input.current)) {
+  const { current, billingType } = input
+  if (!current || current.period !== 'total' || !hasBudget(current, billingType)) {
     throw new StintError('invalid-budget', 'Only a one-off budget can be restarted.')
   }
-  const next = validBudgetTerms(input.terms, input.billingType)
-  if (next.period !== 'total' || isEmptyBudget(next)) {
-    throw new StintError('invalid-budget', 'A restarted budget is one-off, with a cap or fee.')
-  }
+  const next = validBudgetTerms({ ...budgetTerms(current), ...input.changes }, billingType)
+  if (!hasBudget(next, billingType)) throw new StintError('invalid-budget', 'Enter the budget.')
   return newBudget(input.projectId, ctx.now, next, ctx)
 }
 
@@ -180,7 +178,7 @@ function newBudget(
   terms: BudgetTerms,
   ctx: ChangeContext,
 ): Budget {
-  return { ...syncFields(ctx), projectId, startsAt, ...terms }
+  return { ...budgetTerms(terms), ...syncFields(ctx), projectId, startsAt }
 }
 
 function validBillingType(type: BillingType): BillingType {
