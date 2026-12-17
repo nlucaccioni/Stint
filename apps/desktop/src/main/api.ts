@@ -13,12 +13,9 @@ import {
   budgetAt,
   budgetChange,
   restartBudget,
-  hourlyBilling,
   ALL_HOURLY,
   billedOverageEnd,
   projectBudgets,
-  unbilledOverageMonths,
-  retainerOverage,
   keyAtEnd,
   keyForMove,
   createBatch,
@@ -74,6 +71,7 @@ import type {
 import { hotkeyActions, type HotkeyAction } from '../shared/hotkeys'
 import type { BackupService } from './backups'
 import { transaction, type Db } from './db/connection'
+import { overageNow } from './overage'
 import { getBatch, insertBatch, listBatches, saveBatch } from './db/batches'
 import { deleteProjectBudgets, insertBudget, listBudgets, updateBudget } from './db/budgets'
 import { getClient, insertClient, listClients, updateClient } from './db/clients'
@@ -382,33 +380,21 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     else updateBudget(db, change.id, change.patch)
   }
 
-  /**
-   * Which time is billed by the hour. Fixed-fee overage depends on the whole
-   * month's time, so this reads those projects' sessions in full.
-   */
+  /** Which time is billed by the hour (retainers bill only overage). */
   function hourlyNow(projects: Project[], now: number, zone: string) {
-    const input = overageInput(projects, now, zone)
-    return hourlyBilling(input)
+    return overageNow(db, projects, now, zone).hourly
   }
 
   /**
-   * What overage is worked out from: budgets, and the sessions of projects with a
-   * retainer that bills overage (a project switched back to hourly included, for
-   * what it billed).
+   * What a batch can take: unbilled sessions, plus the retainer sessions behind
+   * finished months' overage (their Billable flag is ignored, so they aren't all
+   * among the unbilled ones), and those months.
    */
-  function overageInput(projects: Project[], now: number, zone: string) {
-    const budgets = listBudgets(db)
-    const withOverage = [
-      ...new Set(budgets.filter((b) => retainerOverage(b)).map((b) => b.projectId)),
-    ]
-    const sessions = withOverage.length > 0 ? listProjectSessions(db, withOverage) : []
-    return { projects, budgets, sessions, now, zone }
-  }
-
-  /** Finished retainer months with overage still to bill (SPEC.md §6 "Overage in Billing"). */
-  function overageMonthsNow(projects: Project[]) {
-    const input = overageInput(projects, ctx().now, localZone())
-    return unbilledOverageMonths({ ...input, billing: hourlyBilling(input) })
+  function batchChoices(projects: Project[]) {
+    const overage = overageNow(db, projects, ctx().now, localZone())
+    const sessions = new Map(listUnbilledSessions(db).map((s) => [s.id, s]))
+    for (const s of overage.sessions) sessions.set(s.id, s)
+    return { sessions: [...sessions.values()], overageMonths: overage.months }
   }
 
   /**
@@ -930,10 +916,9 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
             timeZone: localZone(),
           },
           {
-            sessions: listUnbilledSessions(db),
+            ...batchChoices(projects),
             projects,
             client,
-            overageMonths: overageMonthsNow(projects),
             rounding: input.rounding ?? rounding(),
           },
           ctx(),
@@ -966,10 +951,9 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           batch,
           { sessionIds, overageMonths },
           {
-            sessions: listUnbilledSessions(db),
+            ...batchChoices(projects),
             projects,
             client,
-            overageMonths: overageMonthsNow(projects),
           },
           ctx(),
         ),

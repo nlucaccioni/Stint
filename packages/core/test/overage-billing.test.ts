@@ -161,6 +161,32 @@ describe('billing a month’s overage', () => {
     expect(unbilled!.amount).toEqual({ currency: 'USD', cents: 20_000 })
   })
 
+  it('refuses a month whose sessions aren’t all there to lock', () => {
+    const months = monthsOf(sessions)
+    expect(() =>
+      createBatch(
+        {
+          clientId: 'c1',
+          range: { start: 0, end: now },
+          sessionIds: [],
+          overageMonths: [months[0]!.key],
+          reference: '',
+          billedAt: now,
+          note: '',
+          timeZone: zone,
+        },
+        {
+          sessions: sessions.filter((s) => s.id !== 'b'),
+          projects,
+          client: acme,
+          overageMonths: months,
+          rounding: { minutes: 0, mode: 'up', scope: 'project' },
+        },
+        ctx(now),
+      ),
+    ).toThrow(/can no longer be billed/)
+  })
+
   it('keeps what was billed when time is added to the month later', () => {
     const { saved } = billOctober()
     // A forgotten morning, before the billed sessions, added after billing.

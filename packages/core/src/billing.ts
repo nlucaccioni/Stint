@@ -328,6 +328,7 @@ export interface BatchChanges {
 }
 
 export interface BatchContext {
+  /** Unbilled sessions, including every session of the overage months. */
   sessions: readonly Session[]
   projects: readonly Project[]
   client: Client
@@ -430,6 +431,11 @@ function chooseForBatch(
     }
   }
   const overage = monthSessions(months, context.sessions, context.projects, clientId, keys)
+  // Every session of each month must be there to lock, or its overage could change.
+  const wanted = months.filter((m) => keys.has(m.key)).flatMap((m) => m.sessionIds)
+  if (new Set(wanted).size !== overage.length) {
+    throw new StintError('not-eligible', 'One of the overage months can no longer be billed.')
+  }
   return { hourly, overage }
 }
 
