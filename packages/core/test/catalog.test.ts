@@ -165,6 +165,7 @@ describe('budgetChange', () => {
         current,
         terms,
         zone: 'UTC',
+        billedUntil: 0,
       },
       ctx(today),
     )

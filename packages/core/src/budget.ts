@@ -216,7 +216,7 @@ export interface BudgetEditInput {
   /** True when the save also switches the project between hourly and fixed-fee. */
   billingTypeChanged: boolean
   /** The end of the latest month whose overage is billed (billedOverageEnd), or 0. */
-  billedUntil?: number
+  billedUntil: number
   now: number
   zone: string
 }
@@ -253,7 +253,7 @@ export function planBudgetEdit(input: BudgetEditInput): BudgetEdit {
         ? null // a one-off budget is edited in place
         : periodStart(current)
   // Never inside a month whose overage is billed, so what was billed can't change.
-  const from = startsAt === null ? null : Math.max(startsAt, input.billedUntil ?? 0)
+  const from = startsAt === null ? null : Math.max(startsAt, input.billedUntil)
   // A record that already starts there (or later) is the one to change.
   if (from === null || from <= current.startsAt) return { kind: 'update' }
   return { kind: 'insert', startsAt: from }

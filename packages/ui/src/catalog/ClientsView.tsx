@@ -4,12 +4,14 @@
 // desktop and (later) web can both use it.
 import { useState, type CSSProperties } from 'react'
 import {
+  billedOverageEnd,
   budgetAt,
   hasBudget,
   favoriteSlot,
   formatHoursMinutes,
   formatMoney,
   projectSessionsToConvert,
+  projectBudgets,
   projectSummaries,
   sessionDuration,
   type Budget,
@@ -279,6 +281,15 @@ export function ClientsView(props: ClientsViewProps) {
           project={editing.project}
           budget={editing.project && budgetAt(props.budgets, editing.project.id, Date.now())}
           zone={props.zone}
+          billedUntil={
+            editing.project
+              ? billedOverageEnd(
+                  projectBudgets(props.budgets, editing.project.id),
+                  props.sessions.filter((s) => s.projectId === editing.project!.id),
+                  props.zone,
+                )
+              : 0
+          }
           timeToConvert={(billable) => {
             if (!editing.project) return 0
             const now = Date.now()

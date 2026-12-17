@@ -24,6 +24,7 @@ export type StintErrorCode =
   | 'batch-paid'
   | 'not-eligible'
   | 'not-locked'
+  | 'billed-later'
   | 'backup-failed'
   | 'not-a-backup'
   | 'backup-too-new'

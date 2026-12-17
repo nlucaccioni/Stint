@@ -79,10 +79,15 @@ export function hourlyBilling(input: HourlyBillingInput): HourlyBilling {
     if (!records.some(retainerOverage)) continue
     // Time used so far in each period, keyed by record and period start.
     const used = new Map<string, number>()
-    // Billed sessions first, then in the order worked.
+    // Billed sessions first, batch by batch in the order the batches were made
+    // (ids are time-ordered), so a later batch never changes an earlier one's
+    // figure. Then the rest, in the order worked.
     sessions.sort(
       (a, b) =>
         Number(b.billedOverage) - Number(a.billedOverage) ||
+        (a.billedOverage && b.billedOverage
+          ? a.billingBatchId!.localeCompare(b.billingBatchId!)
+          : 0) ||
         a.startedAt - b.startedAt ||
         a.id.localeCompare(b.id),
     )
@@ -121,6 +126,30 @@ function walkSession(
     t = pieceEnd
   }
   return { spans, months }
+}
+
+/**
+ * `billing` with only these months counted for their sessions: a session that
+ * crosses into a month not being billed counts only its piece in these (billing
+ * splits it there, see lockChoice).
+ */
+export function onlyMonths(billing: HourlyBilling, months: readonly OverageMonth[]): HourlyBilling {
+  const allowed = new Map<string, Set<number>>()
+  for (const m of months) {
+    for (const id of m.sessionIds) {
+      const starts = allowed.get(id) ?? new Set<number>()
+      starts.add(m.range.start)
+      allowed.set(id, starts)
+    }
+  }
+  const filtered = new Map(billing.months)
+  for (const [id, starts] of allowed) {
+    filtered.set(
+      id,
+      (billing.months.get(id) ?? []).filter((m) => starts.has(m.start)),
+    )
+  }
+  return { ...billing, months: filtered }
 }
 
 /** The starts of the retainer months a session overlaps (see HourlyBilling.months). */
@@ -238,13 +267,12 @@ export function billedOverageEnd(
   sessions: readonly Session[],
   zone: string,
 ): number {
-  let lastEnd = 0
+  // A billed session lies within its month (see lockChoice), so its start places it.
+  let lastStart = -1
   for (const s of sessions) {
-    if (s.billedOverage && s.deletedAt === null && s.endedAt !== null) {
-      lastEnd = Math.max(lastEnd, s.endedAt)
-    }
+    if (s.billedOverage && s.deletedAt === null) lastStart = Math.max(lastStart, s.startedAt)
   }
-  return lastEnd === 0 ? 0 : budgetPeriodAt(records, lastEnd - 1, zone).range.end
+  return lastStart < 0 ? 0 : budgetPeriodAt(records, lastStart, zone).range.end
 }
 
 /**

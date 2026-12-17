@@ -116,7 +116,7 @@ export interface BudgetChangeInput {
   /** For the current period of a rolling budget. */
   zone: string
   /** The end of the latest month whose overage is billed (billedOverageEnd), or 0. */
-  billedUntil?: number
+  billedUntil: number
 }
 
 /**

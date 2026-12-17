@@ -4,12 +4,13 @@
 // deliberate action. Like other core actions, these return changes to save.
 import { differenceInCalendarDays } from 'date-fns'
 import { tz } from '@date-fns/tz'
-import { update, type ChangeContext, type SessionChange } from './changes'
+import { insert, update, type ChangeContext, type SessionChange } from './changes'
 import { StintError } from './errors'
 import { newId as defaultNewId } from './ids'
 import {
   ALL_HOURLY,
   isOverageBilled,
+  onlyMonths,
   sessionMonthStarts,
   type HourlyBilling,
   type OverageMonth,
@@ -294,6 +295,7 @@ export function unbilledByClient(
   months: readonly OverageMonth[] = [],
 ): UnbilledClient[] {
   const result: UnbilledClient[] = []
+  const counted = onlyMonths(hourly, months)
   for (const client of clients) {
     const own = [
       ...batchCandidates(sessions, projects, client.id, ALL_TIME_RANGE),
@@ -303,7 +305,7 @@ export function unbilledByClient(
     result.push({
       clientId: client.id,
       oldestStartedAt: own.reduce((min, s) => Math.min(min, s.startedAt), Infinity),
-      ...billingSummary(own, projects, client, rounding, now, zone, hourly),
+      ...billingSummary(own, projects, client, rounding, now, zone, counted),
     })
   }
   return result.sort((a, b) => b.billedMs - a.billedMs)
@@ -431,17 +433,25 @@ function lockChoice(
       ALL_TIME_RANGE,
     ).map((m) => [m.key, m]),
   )
-  const ids = new Set<string>()
+  // Each session of the chosen months, with the span of those months it's in.
+  const spans = new Map<string, TimeRange>()
   for (const key of keys) {
     const month = offered.get(key)
     if (!month) {
       throw new StintError('not-eligible', 'One of the overage months can no longer be billed.')
     }
-    for (const id of month.sessionIds) ids.add(id)
+    assertNotBilledLater(month, batch, context.sessions)
+    for (const id of month.sessionIds) {
+      const span = spans.get(id)
+      spans.set(id, {
+        start: Math.min(span?.start ?? Infinity, month.range.start),
+        end: Math.max(span?.end ?? -Infinity, month.range.end),
+      })
+    }
   }
-  const overage = context.sessions.filter((s) => ids.has(s.id))
+  const overage = context.sessions.filter((s) => spans.has(s.id))
   // Every session of each month must be there to lock, or its overage could change.
-  if (overage.length !== ids.size) {
+  if (overage.length !== spans.size) {
     throw new StintError('not-eligible', 'One of the overage months can no longer be billed.')
   }
 
@@ -451,7 +461,92 @@ function lockChoice(
     const rate = project ? (effectiveRate(project, context.client)?.cents ?? null) : null
     return update(ctx, s.id, { billingBatchId: batch.id, billedRateCents: rate, billedOverage })
   }
-  return [...hourly.map((s) => lock(s, false)), ...overage.map((s) => lock(s, true))]
+  return [
+    ...hourly.map((s) => lock(s, false)),
+    ...overage.flatMap((s) => [
+      // A session crossing into a month that isn't billed is split there, so
+      // every billed session lies within its months and nothing else is billed.
+      ...splitTo(s, spans.get(s.id)!, ctx),
+      lock(s, true),
+    ]),
+  ]
+}
+
+/**
+ * Split a finished session so the piece with its id lies within `span`: its
+ * time before and after becomes new unbilled sessions. Nothing if it already does.
+ */
+function splitTo(s: Session, span: TimeRange, ctx: ChangeContext): SessionChange[] {
+  const start = Math.max(s.startedAt, span.start)
+  const end = Math.min(s.endedAt!, span.end)
+  if (start === s.startedAt && end === s.endedAt) return []
+  const piece = (startedAt: number, endedAt: number) =>
+    insert(ctx, {
+      projectId: s.projectId,
+      startedAt,
+      endedAt,
+      note: s.note,
+      billable: s.billable,
+      billingBatchId: null,
+      billedRateCents: null,
+      billedOverage: false,
+      source: 'split',
+    })
+  return [
+    update(ctx, s.id, { startedAt: start, endedAt: end }),
+    ...(s.startedAt < start ? [piece(s.startedAt, start)] : []),
+    ...(end < s.endedAt! ? [piece(end, s.endedAt!)] : []),
+  ]
+}
+
+const LATER_BATCH =
+  'This month’s overage is also billed in a later batch. Take it out of that one first.'
+
+/**
+ * A month's overage can't go into a batch older than one already billing the
+ * same month: billed sessions count batch by batch, so the later one's figure
+ * would change.
+ */
+function assertNotBilledLater(
+  month: OverageMonth,
+  batch: BillingBatch,
+  sessions: readonly Session[],
+): void {
+  const later = sessions.some(
+    (s) =>
+      s.billedOverage &&
+      s.deletedAt === null &&
+      s.projectId === month.projectId &&
+      s.billingBatchId! > batch.id &&
+      s.startedAt < month.range.end &&
+      (s.endedAt ?? Infinity) > month.range.start,
+  )
+  if (later) throw new StintError('billed-later', LATER_BATCH)
+}
+
+/**
+ * Overage can't be released from a batch while a later batch bills the same
+ * month: that batch's figure would change. `sessions` are the projects'
+ * sessions; `hourly` places them in their months.
+ */
+function assertNoLaterOverage(
+  released: readonly Session[],
+  sessions: readonly Session[],
+  hourly: HourlyBilling,
+): void {
+  for (const s of released) {
+    if (!s.billedOverage) continue
+    const months = new Set(sessionMonthStarts(s, hourly))
+    const later = sessions.some(
+      (o) =>
+        o.billedOverage &&
+        o.deletedAt === null &&
+        o.projectId === s.projectId &&
+        o.billingBatchId! > s.billingBatchId! &&
+        sessionMonthStarts(o, hourly).some((m) => months.has(m)),
+    )
+    if (later) throw new StintError('billed-later', LATER_BATCH)
+  }
 }
 
 const UNLOCKED = { billingBatchId: null, billedRateCents: null, billedOverage: false }
@@ -460,27 +555,33 @@ const UNLOCKED = { billingBatchId: null, billedRateCents: null, billedOverage: f
  * Take a session out of its batch so it can be edited again. A session billed as
  * a month's overage takes the whole month with it (every session of that month
  * on the project in this batch, and any month those reach into): otherwise an
- * edit could move overage onto sessions that stay billed. `batchSessions` is the
- * batch's sessions; `hourly` places them in their months.
+ * edit could move overage onto sessions that stay billed. Refused while a later
+ * batch bills the same month. `sessions` includes the project's sessions in
+ * every batch; `hourly` places them in their months.
  */
 export function unlockSession(
   session: Session,
-  batchSessions: readonly Session[],
+  sessions: readonly Session[],
   hourly: HourlyBilling,
   ctx: ChangeContext,
 ): SessionChange[] {
   if (!isLocked(session)) throw new StintError('not-locked', 'This session isn’t billed.')
-  return unlockedTogether(session, batchSessions, hourly).map((s) => update(ctx, s.id, UNLOCKED))
+  const released = unlockedTogether(session, sessions, hourly)
+  assertNoLaterOverage(released, sessions, hourly)
+  return released.map((s) => update(ctx, s.id, UNLOCKED))
 }
 
-/** The sessions unlocking `session` releases: itself, or its whole overage months. */
+/**
+ * The sessions unlocking `session` releases: itself, or its whole overage months
+ * in its batch. `sessions` must include the batch's sessions.
+ */
 export function unlockedTogether(
   session: Session,
-  batchSessions: readonly Session[],
+  sessions: readonly Session[],
   hourly: HourlyBilling,
 ): Session[] {
   if (!session.billedOverage) return [session]
-  const peers = batchSessions.filter(
+  const peers = sessions.filter(
     (s) =>
       s.billingBatchId === session.billingBatchId &&
       s.billedOverage &&
@@ -502,13 +603,26 @@ export function unlockedTogether(
   return released
 }
 
-/** Un-bill a whole batch: release its sessions and delete the batch. Unpaid batches only. */
+/**
+ * Un-bill a whole batch: release its sessions and delete the batch. Unpaid
+ * batches only, and not while a later batch bills a month whose overage this one
+ * bills (`overage`: the projects' sessions and their months).
+ */
 export function unbillBatch(
   batch: BillingBatch,
   sessions: readonly Session[],
   ctx: ChangeContext,
+  overage: { sessions: readonly Session[]; hourly: HourlyBilling } = {
+    sessions: [],
+    hourly: ALL_HOURLY,
+  },
 ): BatchChanges {
   assertUnpaid(batch, 'Mark the batch unpaid before un-billing it.')
+  assertNoLaterOverage(
+    sessions.filter((s) => s.billingBatchId === batch.id),
+    overage.sessions,
+    overage.hourly,
+  )
   return {
     batch: { ...batch, deletedAt: ctx.now, updatedAt: ctx.now, deviceId: ctx.deviceId },
     sessions: sessions

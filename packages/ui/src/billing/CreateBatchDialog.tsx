@@ -11,6 +11,7 @@ import {
   formatClock,
   fromLocalParts,
   monthSessions,
+  onlyMonths,
   overageCandidates,
   toLocalParts,
   type Client,
@@ -162,7 +163,8 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
     rounding,
     now,
     zone,
-    overage.hourly,
+    // Only the chosen months' share of a session that crosses into another month.
+    onlyMonths(overage.hourly, chosenMonths),
   )
   const projectById = new Map(projects.map((p) => [p.id, p]))
 

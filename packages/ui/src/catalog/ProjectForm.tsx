@@ -75,6 +75,8 @@ export interface ProjectFormProps {
   budget?: Budget | null
   /** For budget periods: when an edit takes effect. */
   zone: string
+  /** The end of the latest month whose overage is billed (billedOverageEnd), or 0. */
+  billedUntil: number
   /**
    * How much of the project's unbilled time would change to `billable` (ms). When
    * Billable is flipped and there's some, the user is asked whether to move it.
@@ -90,6 +92,7 @@ export function ProjectForm({
   project,
   budget: initial = null,
   zone,
+  billedUntil,
   timeToConvert,
   onSubmit,
   onClose,
@@ -200,6 +203,7 @@ export function ProjectForm({
       next,
       billingType,
       billingTypeChanged: billingType !== project.billingType,
+      billedUntil,
       now: openedAt,
       zone,
     })

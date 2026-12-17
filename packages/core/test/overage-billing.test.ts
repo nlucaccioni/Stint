@@ -1,13 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Overage in Billing (SPEC.md §6): finished retainer months billed through batches.
 import { describe, expect, it } from 'vitest'
-import { billingLines, createBatch, unbilledByClient, unlockSession } from '../src/billing'
+import {
+  addToBatch,
+  billingLines,
+  billingSummary,
+  createBatch,
+  monthSessions,
+  unbillBatch,
+  unbilledByClient,
+  unlockSession,
+} from '../src/billing'
 import { NO_BUDGET, planBudgetEdit } from '../src/budget'
 import type { SessionChange } from '../src/changes'
 import {
   billedOverageEnd,
   hourlyBilling,
   hourlyDuration,
+  onlyMonths,
   overageSplit,
   unbilledOverageMonths,
   type HourlyBilling,
@@ -16,10 +26,14 @@ import { ALL_TIME_RANGE } from '../src/ranges'
 import type { Session } from '../src/types'
 import { HOUR, at, budget, client, ctx, project, session } from './fixtures'
 
-/** The sessions after core's changes (updates only, here). */
+/** The sessions after core's changes. */
 function applySessionChanges(list: readonly Session[], changes: SessionChange[]): Session[] {
-  const patches = new Map(changes.flatMap((c) => (c.kind === 'update' ? [[c.id, c.patch]] : [])))
-  return list.map((s) => ({ ...s, ...patches.get(s.id) }))
+  const patches = new Map<string, Partial<Session>>()
+  for (const c of changes) {
+    if (c.kind === 'update') patches.set(c.id, { ...patches.get(c.id), ...c.patch })
+  }
+  const added = changes.flatMap((c) => (c.kind === 'insert' ? [c.session] : []))
+  return [...list.map((s) => ({ ...s, ...patches.get(s.id) })), ...added]
 }
 
 const zone = 'UTC'
@@ -72,9 +86,9 @@ describe('unbilledOverageMonths', () => {
   })
 })
 
-/** Bills October's overage, returning the sessions as saved and the batch's lines. */
-function billOctober(list: readonly Session[] = sessions) {
-  const months = monthsOf(list)
+/** Bills October's overage, returning the sessions as saved and the batch. */
+function billOctober(list: readonly Session[] = sessions, batchId = 'new-1') {
+  const months = monthsOf(list).filter((m) => m.range.start === at(2026, 10, 1))
   const result = createBatch(
     {
       clientId: 'c1',
@@ -93,10 +107,21 @@ function billOctober(list: readonly Session[] = sessions) {
       overageMonths: months,
       rounding: { minutes: 15, mode: 'up', scope: 'session' },
     },
-    ctx(now),
+    { ...ctx(now), newId: () => batchId },
   )
   const saved = applySessionChanges(list, result.sessions)
   return { saved, batch: result.batch }
+}
+
+/** A batch's billed overage, by batch id. */
+function overageByBatch(list: readonly Session[]): Record<string, number> {
+  const billing = billingOf(list)
+  const result: Record<string, number> = {}
+  for (const s of list.filter((x) => x.billedOverage)) {
+    result[s.billingBatchId!] =
+      (result[s.billingBatchId!] ?? 0) + hourlyDuration(s, billing, ALL_TIME_RANGE, now)
+  }
+  return result
 }
 
 describe('billing a month’s overage', () => {
@@ -205,6 +230,95 @@ describe('billing a month’s overage', () => {
     })
     const b = saved.find((s) => s.id === 'b')!
     expect(hourlyDuration(b, hourly, ALL_TIME_RANGE, now)).toBe(2 * HOUR)
+  })
+})
+
+describe('a month billed in two batches', () => {
+  // October billed, then a forgotten hour added and billed in a later batch.
+  const twice = () => {
+    const first = billOctober()
+    const second = billOctober([...first.saved, work('early', 10, 1, 1)], 'new-2')
+    return { first: first.batch, second: second.batch, saved: second.saved }
+  }
+
+  it('keeps each batch’s figure: the earlier batch counts first', () => {
+    expect(overageByBatch(twice().saved)).toEqual({ 'new-1': 2 * HOUR, 'new-2': HOUR })
+  })
+
+  it('refuses to release the earlier batch’s overage while the later one bills it', () => {
+    const { first, saved } = twice()
+    const a = saved.find((s) => s.id === 'a')!
+    expect(() => unlockSession(a, saved, billingOf(saved), ctx(now))).toThrow(/later batch/)
+    expect(() =>
+      unbillBatch(first, saved, ctx(now), { sessions: saved, hourly: billingOf(saved) }),
+    ).toThrow(/later batch/)
+  })
+
+  it('releases the later batch’s overage, leaving the earlier figure as it was', () => {
+    const { second, saved } = twice()
+    const result = unbillBatch(second, saved, ctx(now), {
+      sessions: saved,
+      hourly: billingOf(saved),
+    })
+    expect(overageByBatch(applySessionChanges(saved, result.sessions))).toEqual({
+      'new-1': 2 * HOUR,
+    })
+  })
+
+  it('refuses to add the month to an earlier batch than one that bills it', () => {
+    const { first, saved } = twice()
+    const more = [...saved, work('more', 10, 2, 1)]
+    const months = monthsOf(more)
+    expect(() =>
+      addToBatch(
+        first,
+        { sessionIds: [], overageMonths: [months[0]!.key] },
+        { sessions: more, projects, client: acme, overageMonths: months },
+        ctx(now),
+      ),
+    ).toThrow(/later batch/)
+  })
+})
+
+describe('a session crossing into another month', () => {
+  // 31 Oct 10pm to 1 Nov noon: 2h in October, 12h in November (5h over there).
+  const crossing = session({
+    id: 'x',
+    startedAt: at(2026, 10, 31, 22),
+    endedAt: at(2026, 11, 1, 12),
+  })
+  const list = [...sessions, crossing]
+  const october = () => monthsOf(list).filter((m) => m.range.start === at(2026, 10, 1))
+
+  it('counts only the chosen month’s piece before billing', () => {
+    const months = october()
+    const summary = billingSummary(
+      monthSessions(months, list),
+      projects,
+      acme,
+      { minutes: 0, mode: 'up', scope: 'project' },
+      now,
+      zone,
+      onlyMonths(billingOf(list), months),
+    )
+    expect(summary).toMatchObject({ count: 3, billedMs: 4 * HOUR })
+  })
+
+  it('is split at the month’s end when billed, so the next month stays unbilled', () => {
+    const { saved } = billOctober(list)
+    expect(saved.find((s) => s.id === 'x')).toMatchObject({
+      startedAt: at(2026, 10, 31, 22),
+      endedAt: at(2026, 11, 1),
+      billedOverage: true,
+    })
+    const rest = saved.find((s) => s.startedAt === at(2026, 11, 1))!
+    expect(rest).toMatchObject({ endedAt: at(2026, 11, 1, 12), billingBatchId: null })
+    expect(overageByBatch(saved)).toEqual({ 'new-1': 4 * HOUR })
+    // November is still offered, whole.
+    expect(monthsOf(saved)).toMatchObject([
+      { range: { start: at(2026, 11, 1) }, ms: 5 * HOUR, sessionIds: ['c', rest.id] },
+    ])
+    expect(billedOverageEnd(budgets, saved, zone)).toBe(at(2026, 11, 1))
   })
 })
 

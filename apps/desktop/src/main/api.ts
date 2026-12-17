@@ -966,14 +966,11 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
       const [sessionId] = z.tuple([id]).parse(args)
       const session = existingSession(sessionId)
       changeSessions(() => {
-        // A month's overage unlocks as a whole, so its sessions are placed in their months.
-        const batchSessions = session.billingBatchId
-          ? listBatchSessions(db, session.billingBatchId)
-          : []
-        const hourly = session.billedOverage
-          ? hourlyNow(listProjects(db), ctx().now, localZone())
-          : ALL_HOURLY
-        return unlockSession(session, batchSessions, hourly, ctx())
+        if (!session.billedOverage) return unlockSession(session, [session], ALL_HOURLY, ctx())
+        // A month's overage unlocks as a whole (and not while a later batch bills
+        // it too), so the project's sessions are placed in their months.
+        const overage = overageNow(db, listProjects(db), ctx().now, localZone())
+        return unlockSession(session, overage.sessions, overage.hourly, ctx())
       })
       deps.onBatchesChanged?.()
       return existingSession(sessionId)
@@ -983,7 +980,12 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
       const [batchId] = z.tuple([id]).parse(args)
       const batch = existingBatch(batchId)
       changeSessions(() => {
-        const result = unbillBatch(batch, listBatchSessions(db, batchId), ctx())
+        const sessions = listBatchSessions(db, batchId)
+        // Billed overage can't leave while a later batch bills the same month.
+        const overage = sessions.some((s) => s.billedOverage)
+          ? overageNow(db, listProjects(db), ctx().now, localZone())
+          : undefined
+        const result = unbillBatch(batch, sessions, ctx(), overage)
         saveBatch(db, result.batch)
         return result.sessions
       })
