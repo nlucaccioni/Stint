@@ -115,6 +115,8 @@ export interface BudgetChangeInput {
   terms: BudgetTerms | null | undefined
   /** For the current period of a rolling budget. */
   zone: string
+  /** The end of the latest month whose overage is billed (billedOverageEnd), or 0. */
+  billedUntil?: number
 }
 
 /**
@@ -134,6 +136,7 @@ export function budgetChange(input: BudgetChangeInput, ctx: ChangeContext): Budg
     next,
     billingType: input.billingType,
     billingTypeChanged: input.billingTypeChanged,
+    billedUntil: input.billedUntil,
     now: ctx.now,
     zone: input.zone,
   })

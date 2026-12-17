@@ -215,6 +215,8 @@ export interface BudgetEditInput {
   billingType: BillingType
   /** True when the save also switches the project between hourly and fixed-fee. */
   billingTypeChanged: boolean
+  /** The end of the latest month whose overage is billed (billedOverageEnd), or 0. */
+  billedUntil?: number
   now: number
   zone: string
 }
@@ -250,9 +252,11 @@ export function planBudgetEdit(input: BudgetEditInput): BudgetEdit {
       : next.period === 'total'
         ? null // a one-off budget is edited in place
         : periodStart(current)
+  // Never inside a month whose overage is billed, so what was billed can't change.
+  const from = startsAt === null ? null : Math.max(startsAt, input.billedUntil ?? 0)
   // A record that already starts there (or later) is the one to change.
-  if (startsAt === null || startsAt <= current.startsAt) return { kind: 'update' }
-  return { kind: 'insert', startsAt }
+  if (from === null || from <= current.startsAt) return { kind: 'update' }
+  return { kind: 'insert', startsAt: from }
 }
 
 /** True when the terms describe a retainer that charges hourly past its included hours. */

@@ -68,9 +68,10 @@ export const sessionsTable = defineTable<Session>({
     billable: 'billable',
     billingBatchId: 'billing_batch_id',
     billedRateCents: 'billed_rate_cents',
+    billedOverage: 'billed_overage',
     source: 'source',
   },
-  booleans: ['billable'],
+  booleans: ['billable', 'billedOverage'],
 })
 
 export const batchesTable = defineTable<BillingBatch>({

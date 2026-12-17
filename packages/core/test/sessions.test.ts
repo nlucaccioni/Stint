@@ -157,6 +157,7 @@ describe('createManualSession', () => {
         billable: false,
         billingBatchId: null,
         billedRateCents: null,
+        billedOverage: false,
         source: 'manual',
         createdAt: now,
         updatedAt: now,

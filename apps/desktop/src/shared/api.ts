@@ -78,6 +78,8 @@ export interface NewBatch {
   rangeStart: number
   rangeEnd: number
   sessionIds: string[]
+  /** Finished retainer months to bill (OverageMonth keys); all their sessions lock. */
+  overageMonths?: string[]
   reference: string
   billedAt: number
   note: string
@@ -259,9 +261,9 @@ export interface StintApi {
   createBatch(input: NewBatch): Promise<BillingBatch>
   /** Edit reference/note/billed date, or mark paid (date) / unpaid (null). */
   updateBatch(id: string, edits: BatchEdits): Promise<BillingBatch>
-  /** Add forgotten sessions to an unpaid batch. */
-  addToBatch(id: string, sessionIds: string[]): Promise<BillingBatch>
-  /** Take one session out of its batch so it can be edited. */
+  /** Add forgotten sessions, or finished months' overage, to an unpaid batch. */
+  addToBatch(id: string, sessionIds: string[], overageMonths?: string[]): Promise<BillingBatch>
+  /** Take one session out of its batch so it can be edited (with its whole month, for overage). */
   unlockSession(sessionId: string): Promise<Session>
   /** Release every session and delete the batch (unpaid batches only). */
   unbillBatch(id: string): Promise<void>

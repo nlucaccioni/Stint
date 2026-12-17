@@ -90,6 +90,7 @@ export function createManualSession(entry: ManualEntry, ctx: ChangeContext): Ses
     billable: entry.billable,
     billingBatchId: null,
     billedRateCents: null,
+    billedOverage: false,
     source: 'manual',
   })
 }
@@ -114,6 +115,7 @@ export function splitSession(session: Session, at: number, ctx: ChangeContext): 
       billable: session.billable,
       billingBatchId: null,
       billedRateCents: null,
+      billedOverage: false,
       source: 'split',
     }),
   ]

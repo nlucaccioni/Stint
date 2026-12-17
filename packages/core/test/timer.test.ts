@@ -31,6 +31,7 @@ describe('start', () => {
           billable: true,
           billingBatchId: null,
           billedRateCents: null,
+          billedOverage: false,
           source: 'timer',
           createdAt: now,
           updatedAt: now,

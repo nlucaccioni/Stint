@@ -85,6 +85,12 @@ export interface Session extends SyncFields {
    * a later rate change never alters an invoice that was already sent.
    */
   billedRateCents: number | null
+  /**
+   * True when the session was billed as part of a retainer month's overage
+   * (SPEC.md §6 "Overage in Billing"): the batch counts only its overage time.
+   * False while unbilled, and for time billed by the hour.
+   */
+  billedOverage: boolean
   source: SessionSource
 }
 

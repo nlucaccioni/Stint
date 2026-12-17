@@ -5,20 +5,35 @@
 // order it was worked, and the rest is overage. Overage is kept as the spans of
 // each session past the cap, so any range (a day, a custom week) can be clipped
 // to it like ordinary time.
+//
+// A finished month's overage is billed through Stint (SPEC.md §6 "Overage in
+// Billing"): billing it locks all the month's sessions, marked billedOverage.
+// Billed sessions fill the included hours first, so time added to a billed month
+// later becomes new overage and never changes what was billed.
 import { budgetPeriodAt, projectBudgets, retainerOverage } from './budget'
 import { isLocked } from './billing'
 import { clippedDuration } from './time'
 import type { Budget, Project, Session, TimeRange } from './types'
 
+/** A session's share of one retainer month. */
+export interface SessionMonth {
+  /** The month's start (clipped to its budget record's start): identifies the month. */
+  start: number
+  /** The session's overage time in that month (0 when it's within the included hours). */
+  ms: number
+}
+
 export interface HourlyBilling {
   /** Fixed-fee project ids. */
   fixed: ReadonlySet<string>
-  /** Per session on a fixed-fee project: its overage spans, if it has any. */
+  /** Per session: its overage spans, if it has any. */
   overage: ReadonlyMap<string, readonly TimeRange[]>
+  /** Per session on a retainer: the months it overlaps, with its overage in each. */
+  months: ReadonlyMap<string, readonly SessionMonth[]>
 }
 
 /** For views that don't involve fixed-fee projects (and tests). */
-export const ALL_HOURLY: HourlyBilling = { fixed: new Set(), overage: new Map() }
+export const ALL_HOURLY: HourlyBilling = { fixed: new Set(), overage: new Map(), months: new Map() }
 
 export interface HourlyBillingInput {
   projects: readonly Pick<Project, 'id' | 'billingType'>[]
@@ -42,9 +57,16 @@ export function fixedFeeProjectIds(
 export function hourlyBilling(input: HourlyBillingInput): HourlyBilling {
   const fixed = fixedFeeProjectIds(input.projects)
   const overage = new Map<string, TimeRange[]>()
+  const months = new Map<string, SessionMonth[]>()
+  // Fixed-fee projects, plus any with billed overage (a project switched back to
+  // hourly still shows what was billed).
+  const counted = new Set(fixed)
+  for (const s of input.sessions) {
+    if (s.billedOverage && s.deletedAt === null) counted.add(s.projectId)
+  }
   const byProject = new Map<string, Session[]>()
   for (const s of input.sessions) {
-    if (s.deletedAt !== null || !fixed.has(s.projectId)) continue
+    if (s.deletedAt !== null || !counted.has(s.projectId)) continue
     const list = byProject.get(s.projectId)
     if (list) list.push(s)
     else byProject.set(s.projectId, [s])
@@ -55,24 +77,32 @@ export function hourlyBilling(input: HourlyBillingInput): HourlyBilling {
     if (!records.some(retainerOverage)) continue
     // Time used so far in each period, keyed by record and period start.
     const used = new Map<string, number>()
-    sessions.sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
+    // Billed sessions first, then in the order worked.
+    sessions.sort(
+      (a, b) =>
+        Number(b.billedOverage) - Number(a.billedOverage) ||
+        a.startedAt - b.startedAt ||
+        a.id.localeCompare(b.id),
+    )
     for (const s of sessions) {
-      const spans = overageSpans(s, records, used, input.now, input.zone)
-      if (spans.length > 0) overage.set(s.id, spans)
+      const walk = walkSession(s, records, used, input.now, input.zone)
+      if (walk.spans.length > 0) overage.set(s.id, walk.spans)
+      if (walk.months.length > 0) months.set(s.id, walk.months)
     }
   }
-  return { fixed, overage }
+  return { fixed, overage, months }
 }
 
 /** Walk one session through the periods it covers, adding to `used` as it goes. */
-function overageSpans(
+function walkSession(
   s: Session,
   records: readonly Budget[],
   used: Map<string, number>,
   now: number,
   zone: string,
-): TimeRange[] {
+): { spans: TimeRange[]; months: SessionMonth[] } {
   const spans: TimeRange[] = []
+  const months: SessionMonth[] = []
   const end = s.endedAt ?? now
   let t = s.startedAt
   while (t < end) {
@@ -83,11 +113,12 @@ function overageSpans(
       const before = used.get(key) ?? 0
       const overFrom = t + Math.max(0, record.capMinutes * 60_000 - before)
       if (overFrom < pieceEnd) spans.push({ start: overFrom, end: pieceEnd })
+      months.push({ start: range.start, ms: Math.max(0, pieceEnd - overFrom) })
       used.set(key, before + (pieceEnd - t))
     }
     t = pieceEnd
   }
-  return spans
+  return { spans, months }
 }
 
 export function isFixedFee(s: Pick<Session, 'projectId'>, billing: HourlyBilling): boolean {
@@ -96,10 +127,16 @@ export function isFixedFee(s: Pick<Session, 'projectId'>, billing: HourlyBilling
 
 /**
  * True when the session's time is billed by its Billable flag: on an hourly
- * project, or billed before its project became fixed-fee (invoices don't change).
+ * project, or billed by the hour before its project became fixed-fee (invoices
+ * don't change). Never for time billed as overage.
  */
 function billedByFlag(s: Session, billing: HourlyBilling): boolean {
-  return !isFixedFee(s, billing) || isLocked(s)
+  return !s.billedOverage && (!isFixedFee(s, billing) || isLocked(s))
+}
+
+/** True when the session is (or would be) billed as part of a month's overage. */
+export function isOverageBilled(s: Session, billing: HourlyBilling): boolean {
+  return !billedByFlag(s, billing)
 }
 
 /** True if any of the session is billed by the hour. */
@@ -109,8 +146,8 @@ export function isBilledHourly(s: Session, billing: HourlyBilling): boolean {
 
 /**
  * The part of a session inside `range` that's billed by the hour: all of it for
- * a billable session on an hourly project (or one billed before its project
- * became fixed-fee), only its overage on a fixed-fee one.
+ * a billable session on an hourly project (or one billed by the hour before its
+ * project became fixed-fee), only its overage otherwise.
  */
 export function hourlyDuration(
   s: Session,
@@ -126,4 +163,82 @@ export function hourlyDuration(
     ms += clippedDuration({ startedAt: span.start, endedAt: span.end }, range, now)
   }
   return ms
+}
+
+/** A finished retainer month with overage still to bill (SPEC.md §6 "Overage in Billing"). */
+export interface OverageMonth {
+  /** `projectId:start`, for choosing it in a batch. */
+  key: string
+  projectId: string
+  /** The month (clipped to its budget record's start). */
+  range: TimeRange
+  /** Unbilled overage time. */
+  ms: number
+  /** The month's unbilled sessions: billing the month locks them all. */
+  sessionIds: string[]
+  /** Their tracked time in the month, overage or not. */
+  trackedMs: number
+}
+
+/**
+ * Finished retainer months on fixed-fee projects with unbilled overage, oldest
+ * first. A month is finished once it has ended and no timer is running in it;
+ * the current month, still growing, is never offered.
+ */
+export function unbilledOverageMonths(
+  input: HourlyBillingInput & { billing: HourlyBilling },
+): OverageMonth[] {
+  const { billing, now, zone } = input
+  const months = new Map<string, OverageMonth>()
+  const running = new Map<string, number>() // project → its running session's start
+  for (const s of input.sessions) {
+    if (s.deletedAt === null && s.endedAt === null) running.set(s.projectId, s.startedAt)
+  }
+  const recordsOf = new Map<string, Budget[]>()
+  for (const s of input.sessions) {
+    if (s.deletedAt !== null || isLocked(s) || !isFixedFee(s, billing)) continue
+    for (const part of billing.months.get(s.id) ?? []) {
+      const key = `${s.projectId}:${part.start}`
+      let month = months.get(key)
+      if (!month) {
+        let records = recordsOf.get(s.projectId)
+        if (!records) {
+          records = projectBudgets(input.budgets, s.projectId)
+          recordsOf.set(s.projectId, records)
+        }
+        const { range } = budgetPeriodAt(records, part.start, zone)
+        month = { key, projectId: s.projectId, range, ms: 0, sessionIds: [], trackedMs: 0 }
+        months.set(key, month)
+      }
+      month.ms += part.ms
+      month.sessionIds.push(s.id)
+      month.trackedMs += clippedDuration(s, month.range, now)
+    }
+  }
+  return [...months.values()]
+    .filter((m) => {
+      const runningSince = running.get(m.projectId)
+      const timerInIt = runningSince !== undefined && runningSince < m.range.end
+      return m.range.end <= now && !timerInIt && m.ms > 0
+    })
+    .sort((a, b) => a.range.start - b.range.start || a.projectId.localeCompare(b.projectId))
+}
+
+/**
+ * The end of the latest month whose overage is billed, given the project's
+ * records and sessions (0 if none). Budget edits never start a record before it,
+ * so billed overage can't change.
+ */
+export function billedOverageEnd(
+  records: readonly Budget[],
+  sessions: readonly Session[],
+  zone: string,
+): number {
+  let lastEnd = 0
+  for (const s of sessions) {
+    if (s.billedOverage && s.deletedAt === null && s.endedAt !== null) {
+      lastEnd = Math.max(lastEnd, s.endedAt)
+    }
+  }
+  return lastEnd === 0 ? 0 : budgetPeriodAt(records, lastEnd - 1, zone).range.end
 }

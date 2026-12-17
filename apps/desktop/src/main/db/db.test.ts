@@ -120,6 +120,29 @@ describe('migration 8: budgets as records', () => {
   })
 })
 
+describe('migration 9: sessions billed as overage', () => {
+  it('marks every existing session, billed or not, as not billed as overage', () => {
+    const path = tempDbPath()
+    const old = new DatabaseSync(path)
+    for (const sql of migrations.slice(0, 8)) old.exec(sql)
+    old.exec(`
+      PRAGMA user_version = 8;
+      INSERT INTO sessions (id, project_id, started_at, ended_at, billable, billing_batch_id,
+        billed_rate_cents, source, created_at, updated_at, device_id)
+      VALUES
+        ('billed', 'p1', 0, 60000, 1, 'b1', 10000, 'timer', 0, 0, 'dev'),
+        ('unbilled', 'p1', 60000, 120000, 1, NULL, NULL, 'timer', 0, 0, 'dev');
+    `)
+    old.close()
+    const upgraded = openDatabase(path)
+    expect(upgraded.prepare('SELECT id, billed_overage FROM sessions ORDER BY id').all()).toEqual([
+      { id: 'billed', billed_overage: 0 },
+      { id: 'unbilled', billed_overage: 0 },
+    ])
+    upgraded.close()
+  })
+})
+
 describe('transaction', () => {
   it('keeps the original error when SQLite has already rolled back', () => {
     const fail = () =>

@@ -13,8 +13,11 @@ import {
   budgetAt,
   budgetChange,
   restartBudget,
-  fixedFeeProjectIds,
   hourlyBilling,
+  ALL_HOURLY,
+  billedOverageEnd,
+  projectBudgets,
+  unbilledOverageMonths,
   retainerOverage,
   keyAtEnd,
   keyForMove,
@@ -241,11 +244,14 @@ const preferenceEdits = z.strictObject({
 })
 const timeZone = z.string().refine(isTimeZone, 'Unknown time zone')
 const reference = z.string().max(500)
+/** Overage months to bill, as `projectId:monthStart` keys (OverageMonth.key). */
+const monthKeys = z.array(z.string().max(100)).max(1_000)
 const newBatch = z.strictObject({
   clientId: id,
   rangeStart: time,
   rangeEnd: time,
   sessionIds: z.array(id).max(10_000),
+  overageMonths: monthKeys.optional(),
   reference,
   billedAt: time,
   note,
@@ -381,21 +387,28 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
    * month's time, so this reads those projects' sessions in full.
    */
   function hourlyNow(projects: Project[], now: number, zone: string) {
-    const fixed = fixedFeeProjectIds(projects)
+    const input = overageInput(projects, now, zone)
+    return hourlyBilling(input)
+  }
+
+  /**
+   * What overage is worked out from: budgets, and the sessions of projects with a
+   * retainer that bills overage (a project switched back to hourly included, for
+   * what it billed).
+   */
+  function overageInput(projects: Project[], now: number, zone: string) {
     const budgets = listBudgets(db)
-    // Only retainers that bill overage need their sessions read.
     const withOverage = [
-      ...new Set(
-        budgets.filter((b) => fixed.has(b.projectId) && retainerOverage(b)).map((b) => b.projectId),
-      ),
+      ...new Set(budgets.filter((b) => retainerOverage(b)).map((b) => b.projectId)),
     ]
-    return hourlyBilling({
-      projects,
-      budgets,
-      sessions: withOverage.length > 0 ? listProjectSessions(db, withOverage) : [],
-      now,
-      zone,
-    })
+    const sessions = withOverage.length > 0 ? listProjectSessions(db, withOverage) : []
+    return { projects, budgets, sessions, now, zone }
+  }
+
+  /** Finished retainer months with overage still to bill (SPEC.md §6 "Overage in Billing"). */
+  function overageMonthsNow(projects: Project[]) {
+    const input = overageInput(projects, ctx().now, localZone())
+    return unbilledOverageMonths({ ...input, billing: hourlyBilling(input) })
   }
 
   /**
@@ -579,6 +592,11 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           current,
           terms: edits.budget,
           zone: localZone(),
+          billedUntil: billedOverageEnd(
+            projectBudgets(listBudgets(db), projectId),
+            listProjectSessions(db, [projectId]),
+            localZone(),
+          ),
         },
         ctx(),
       )
@@ -896,6 +914,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     createBatch: (...args) => {
       const [input] = z.tuple([newBatch]).parse(args)
       const client = existingClient(input.clientId)
+      const projects = listProjects(db)
       let created: BillingBatch | null = null
       // Saving the batch and locking its sessions happen in one transaction.
       changeSessions(() => {
@@ -904,6 +923,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
             clientId: input.clientId,
             range: { start: input.rangeStart, end: input.rangeEnd },
             sessionIds: input.sessionIds,
+            overageMonths: input.overageMonths,
             reference: input.reference,
             billedAt: input.billedAt,
             note: input.note,
@@ -911,8 +931,9 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           },
           {
             sessions: listUnbilledSessions(db),
-            projects: listProjects(db),
+            projects,
             client,
+            overageMonths: overageMonthsNow(projects),
             rounding: input.rounding ?? rounding(),
           },
           ctx(),
@@ -934,14 +955,22 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     },
 
     addToBatch: (...args) => {
-      const [batchId, sessionIds] = z.tuple([id, z.array(id).min(1).max(10_000)]).parse(args)
+      const [batchId, sessionIds, overageMonths] = z
+        .tuple([id, z.array(id).max(10_000), monthKeys.optional()])
+        .parse(args)
       const batch = existingBatch(batchId)
       const client = existingClient(batch.clientId)
+      const projects = listProjects(db)
       changeSessions(() =>
         addToBatch(
           batch,
-          sessionIds,
-          { sessions: listUnbilledSessions(db), projects: listProjects(db), client },
+          { sessionIds, overageMonths },
+          {
+            sessions: listUnbilledSessions(db),
+            projects,
+            client,
+            overageMonths: overageMonthsNow(projects),
+          },
           ctx(),
         ),
       )
@@ -951,7 +980,17 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
 
     unlockSession: (...args) => {
       const [sessionId] = z.tuple([id]).parse(args)
-      changeSessions(() => [unlockSession(existingSession(sessionId), ctx())])
+      const session = existingSession(sessionId)
+      changeSessions(() => {
+        // A month's overage unlocks as a whole, so its sessions are placed in their months.
+        const batchSessions = session.billingBatchId
+          ? listBatchSessions(db, session.billingBatchId)
+          : []
+        const hourly = session.billedOverage
+          ? hourlyNow(listProjects(db), ctx().now, localZone())
+          : ALL_HOURLY
+        return unlockSession(session, batchSessions, hourly, ctx())
+      })
       deps.onBatchesChanged?.()
       return existingSession(sessionId)
     },

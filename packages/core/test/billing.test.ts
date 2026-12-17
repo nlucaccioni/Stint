@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
+import { ALL_HOURLY } from '../src/overage'
 import {
   addToBatch,
   batchCandidates,
@@ -185,6 +186,7 @@ describe('billingLines', () => {
     expect(lines).toEqual([
       {
         projectId: 'p1',
+        overageMonth: null,
         rateCents: 10_000,
         count: 2,
         ms: 100 * MIN,
@@ -193,6 +195,7 @@ describe('billingLines', () => {
       },
       {
         projectId: 'p2',
+        overageMonth: null,
         rateCents: 15_000,
         count: 1,
         ms: 7 * MIN,
@@ -201,6 +204,7 @@ describe('billingLines', () => {
       },
       {
         projectId: 'p1',
+        overageMonth: null,
         rateCents: 5_000,
         count: 1,
         ms: 7 * MIN,
@@ -285,6 +289,7 @@ describe('createBatch', () => {
         patch: {
           billingBatchId: 'new-1',
           billedRateCents: 10_000,
+          billedOverage: false,
           updatedAt: now,
           deviceId: 'dev-A',
         },
@@ -295,6 +300,7 @@ describe('createBatch', () => {
         patch: {
           billingBatchId: 'new-1',
           billedRateCents: 15_000,
+          billedOverage: false,
           updatedAt: now,
           deviceId: 'dev-A',
         },
@@ -331,18 +337,17 @@ describe('changing batches', () => {
 
   it('adds sessions to an unpaid batch only', () => {
     const context = { sessions, projects, client: acme }
-    expect(addToBatch(unpaid, ['b'], context, ctx(now))).toMatchObject([
+    expect(addToBatch(unpaid, { sessionIds: ['b'] }, context, ctx(now))).toMatchObject([
       { id: 'b', patch: { billingBatchId: 'B' } },
     ])
-    expect(() => addToBatch(paid, ['b'], context, ctx(now))).toThrow(/unpaid/)
+    expect(() => addToBatch(paid, { sessionIds: ['b'] }, context, ctx(now))).toThrow(/unpaid/)
   })
 
   it('unlocks one session', () => {
-    expect(unlockSession(inBatch[0]!, ctx(now))).toMatchObject({
-      id: 'a',
-      patch: { billingBatchId: null, billedRateCents: null },
-    })
-    expect(() => unlockSession(s('a', 2, 1), ctx(now))).toThrow(/isn’t billed/)
+    expect(unlockSession(inBatch[0]!, inBatch, ALL_HOURLY, ctx(now))).toMatchObject([
+      { id: 'a', patch: { billingBatchId: null, billedRateCents: null, billedOverage: false } },
+    ])
+    expect(() => unlockSession(s('a', 2, 1), inBatch, ALL_HOURLY, ctx(now))).toThrow(/isn’t billed/)
   })
 
   it('un-bills a whole unpaid batch, and refuses a paid one', () => {

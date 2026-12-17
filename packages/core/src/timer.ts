@@ -16,6 +16,7 @@ function startNew(project: TimerProject, ctx: ChangeContext): SessionChange {
     billable: project.billableByDefault,
     billingBatchId: null,
     billedRateCents: null,
+    billedOverage: false,
     source: 'timer',
   })
 }

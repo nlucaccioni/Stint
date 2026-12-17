@@ -69,6 +69,7 @@ export function session(overrides: Partial<Session> = {}): Session {
     billable: true,
     billingBatchId: null,
     billedRateCents: null,
+    billedOverage: false,
     source: 'timer',
     ...overrides,
   }

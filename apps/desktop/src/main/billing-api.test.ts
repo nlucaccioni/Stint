@@ -217,3 +217,75 @@ describe('the time zone of a batch', () => {
     expect(bill().timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
   })
 })
+
+describe('billing a retainer month’s overage', () => {
+  /**
+   * A $1,000 retainer with 2 included hours, fixed-fee from the start (so its
+   * budget covers all its time): March's 3 hours are 1 hour over.
+   */
+  function retainer() {
+    const fixed = api.createProject({
+      clientId: client.id,
+      name: 'Retainer',
+      hourlyRateCents: null,
+      billableByDefault: true,
+      billingType: 'fixed',
+      budget: {
+        capMinutes: 120,
+        capCents: null,
+        period: 'month',
+        resetDay: 1,
+        feeCents: 100_000,
+        overage: 'hourly',
+      },
+    })
+    const at = (day: number) => Date.UTC(2026, 2, day, 9)
+    const own = [2, 3, 4].map((day) =>
+      api.createSession({
+        projectId: fixed.id,
+        startedAt: at(day),
+        endedAt: at(day) + HOUR,
+        note: '',
+        billable: true,
+      }),
+    )
+    // Months start at local midnight (the computer's zone, as in the app).
+    return { month: `${fixed.id}:${new Date(2026, 2, 1).getTime()}`, own }
+  }
+
+  function billMonth(month: string) {
+    return api.createBatch({
+      clientId: client.id,
+      ...MARCH,
+      sessionIds: [],
+      overageMonths: [month],
+      reference: 'INV-2',
+      billedAt: NOW,
+      note: '',
+    })
+  }
+
+  it('locks every session of the month, marked as overage', () => {
+    const { month, own } = retainer()
+    billMonth(month)
+    const billed = api.listBilledSessions()
+    expect(billed.map((s) => s.id).sort()).toEqual(own.map((s) => s.id).sort())
+    expect(billed.every((s) => s.billedOverage && s.billedRateCents === 10_000)).toBe(true)
+  })
+
+  it('unlocks the whole month when one of its sessions is unlocked', () => {
+    const { month, own } = retainer()
+    billMonth(month)
+    api.unlockSession(own[0]!.id)
+    expect(api.listBilledSessions()).toEqual([])
+  })
+
+  it('refuses a month that has nothing to bill', () => {
+    const { own } = retainer()
+    const april = `${own[0]!.projectId}:${new Date(2026, 3, 1).getTime()}`
+    expect(toResult(() => billMonth(april))).toMatchObject({
+      ok: false,
+      error: { code: 'not-eligible' },
+    })
+  })
+})

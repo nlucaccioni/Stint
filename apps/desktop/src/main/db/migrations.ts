@@ -183,4 +183,12 @@ export const migrations: readonly string[] = [
   FROM projects AS p, (SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS now) AS m
   WHERE p.budget_minutes IS NOT NULL OR p.budget_cents IS NOT NULL;
   `,
+
+  // 9 — sessions billed as part of a retainer month's overage (SPEC.md §6
+  // "Overage in Billing"), so their batch counts only their overage time. Existing
+  // billed sessions were billed by the hour.
+  `
+  ALTER TABLE sessions ADD COLUMN billed_overage INTEGER NOT NULL DEFAULT 0
+    CHECK (billed_overage IN (0, 1));
+  `,
 ]
