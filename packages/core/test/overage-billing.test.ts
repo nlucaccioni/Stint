@@ -8,6 +8,7 @@ import {
   billedOverageEnd,
   hourlyBilling,
   hourlyDuration,
+  overageSplit,
   unbilledOverageMonths,
   type HourlyBilling,
 } from '../src/overage'
@@ -248,5 +249,21 @@ describe('budget edits after billing', () => {
       zone,
     })
     expect(plan).toEqual({ kind: 'insert', startsAt: at(2026, 11, 1) })
+  })
+})
+
+describe('overageSplit (Budget History)', () => {
+  const october = { start: at(2026, 10, 1), end: at(2026, 11, 1) }
+  const split = (list: readonly Session[], overageMs: number) =>
+    overageSplit({ sessions: list, range: october, capMinutes: 600, overageMs, now })
+
+  it('is all unbilled before billing, all billed after', () => {
+    expect(split(sessions, 2 * HOUR)).toEqual({ billedMs: 0, unbilledMs: 2 * HOUR })
+    expect(split(billOctober().saved, 2 * HOUR)).toEqual({ billedMs: 2 * HOUR, unbilledMs: 0 })
+  })
+
+  it('counts time added after billing as unbilled', () => {
+    const late = [...billOctober().saved, work('early', 10, 1, 1)]
+    expect(split(late, 3 * HOUR)).toEqual({ billedMs: 2 * HOUR, unbilledMs: HOUR })
   })
 })

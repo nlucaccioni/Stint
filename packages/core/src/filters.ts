@@ -80,7 +80,11 @@ export function filterSessions(
       case 'fixedFee':
         return isFixedFee(s, hourly)
       case 'unbilled':
-        return !isFixedFee(s, hourly) && billingStatus(s, batches) === 'unbilled'
+        // On a retainer, only its overage is ever billed (SPEC.md §6 "Overage in Billing").
+        return (
+          billingStatus(s, batches) === 'unbilled' &&
+          (!isFixedFee(s, hourly) || hourly.overage.has(s.id))
+        )
       default:
         return billingStatus(s, batches) === billing
     }

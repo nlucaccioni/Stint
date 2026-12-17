@@ -8,6 +8,7 @@ import {
   type OverageMonth,
   type Project,
   type Session,
+  unlockedTogether,
 } from '@stint/core'
 import styles from './BillingView.module.css'
 
@@ -37,6 +38,39 @@ export function monthNames(starts: readonly number[], zone: string, now: number)
   return names.length <= 1
     ? (names[0] ?? '')
     : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/** The months a session billed as overage was billed with (its months on the retainer). */
+export function sessionMonths(session: Session, hourly: HourlyBilling): number[] {
+  return (hourly.months.get(session.id) ?? []).map((m) => m.start)
+}
+
+/**
+ * What unlocking a session billed as overage says (SPEC.md §6): the whole month
+ * unlocks with it. `figures` gives the overage leaving the batch ("2:05 · $135.42")
+ * from the months that unlock.
+ */
+export function overageUnlockNote(input: {
+  session: Session
+  batchSessions: readonly Session[]
+  hourly: HourlyBilling
+  projectName: string
+  zone: string
+  now: number
+  figures?: (starts: ReadonlySet<number>) => string
+}): string {
+  const { session, hourly } = input
+  const released = unlockedTogether(session, input.batchSessions, hourly)
+  const starts = new Set(released.flatMap((s) => sessionMonths(s, hourly)))
+  const names = monthNames([...starts], input.zone, input.now)
+  const which =
+    released.length === 1
+      ? 'this session'
+      : `all ${released.length} ${names} sessions on ${input.projectName}`
+  const overage = input.figures
+    ? `${names}’s overage (${input.figures(starts)})`
+    : `${names}’s overage`
+  return `Unlocking this session unlocks ${which} and takes ${overage} out of this batch.`
 }
 
 /** "November Overage" */

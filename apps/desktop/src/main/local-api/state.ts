@@ -15,6 +15,7 @@ import { listClients } from '../db/clients'
 import { getPreferences } from '../db/preferences'
 import { listProjects } from '../db/projects'
 import { getRunningSession, listSessions, listUnbilledSessions } from '../db/sessions'
+import { overageNow } from '../overage'
 import type { ProjectsMessage, StateMessage } from './protocol'
 
 export function buildState(db: Db, now: number, zone: string): StateMessage {
@@ -26,11 +27,17 @@ export function buildState(db: Db, now: number, zone: string): StateMessage {
   const recordedMs = (range: TimeRange) =>
     computeTotals({ sessions: listSessions(db, range), projects, clients, range, now }).ms
 
-  // Unbilled = billable time outside any batch, on hourly projects: fixed-fee
-  // time is invoiced outside Stint (SPEC.md §6). The running timer isn't in
-  // listUnbilledSessions (it only returns finished sessions), so add it here.
+  // Unbilled = billable time outside any batch on hourly projects, plus finished
+  // retainer months' unbilled overage, as on the Billing page (SPEC.md §6). The
+  // running timer isn't in listUnbilledSessions (it only returns finished
+  // sessions), so add it here; it's never in a finished month.
   const fixed = fixedFeeProjectIds(projects)
-  const unbilledSessions = listUnbilledSessions(db).filter((s) => !fixed.has(s.projectId))
+  const overage = overageNow(db, projects, now, zone)
+  const inMonths = new Set(overage.months.flatMap((m) => m.sessionIds))
+  const unbilledSessions = [
+    ...listUnbilledSessions(db).filter((s) => !fixed.has(s.projectId)),
+    ...overage.sessions.filter((s) => inMonths.has(s.id)),
+  ]
   const runningUnbilled =
     running !== null &&
     running.billable &&
@@ -43,6 +50,7 @@ export function buildState(db: Db, now: number, zone: string): StateMessage {
     clients,
     range: ALL_TIME_RANGE,
     now,
+    hourly: overage.hourly,
   })
 
   const runningProject = running && projects.find((p) => p.id === running.projectId)

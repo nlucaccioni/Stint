@@ -242,3 +242,27 @@ export function billedOverageEnd(
   }
   return lastEnd === 0 ? 0 : budgetPeriodAt(records, lastEnd - 1, zone).range.end
 }
+
+/**
+ * How much of a retainer month's overage is billed and how much isn't (Budget
+ * History). Billed sessions fill the included hours first, so the billed part is
+ * their time past the cap.
+ */
+export function overageSplit(input: {
+  /** The project's sessions. */
+  sessions: readonly Session[]
+  range: TimeRange
+  capMinutes: number
+  /** The month's overage (its time past the cap). */
+  overageMs: number
+  now: number
+}): { billedMs: number; unbilledMs: number } {
+  let billedTime = 0
+  for (const s of input.sessions) {
+    if (s.deletedAt === null && s.billedOverage) {
+      billedTime += clippedDuration(s, input.range, input.now)
+    }
+  }
+  const billedMs = Math.min(input.overageMs, Math.max(0, billedTime - input.capMinutes * 60_000))
+  return { billedMs, unbilledMs: input.overageMs - billedMs }
+}

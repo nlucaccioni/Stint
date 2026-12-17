@@ -3,7 +3,13 @@
 import { format } from 'date-fns'
 import { tz } from '@date-fns/tz'
 import { billingStatus } from './billing'
-import { ALL_HOURLY, hourlyDuration, isFixedFee, type HourlyBilling } from './overage'
+import {
+  ALL_HOURLY,
+  hourlyDuration,
+  isFixedFee,
+  isOverageBilled,
+  type HourlyBilling,
+} from './overage'
 import { formatClock, formatDecimalHours } from './format'
 import { ALL_TIME_RANGE } from './ranges'
 import { sessionDuration } from './time'
@@ -53,7 +59,9 @@ export function sessionsToCsv(input: CsvInput): string {
       // Fixed-fee time has no billable flag that counts; only its overage is billed.
       const fixed = isFixedFee(s, hourly)
       const status = billingStatus(s, batches)
-      const overageMs = fixed ? hourlyDuration(s, hourly, ALL_TIME_RANGE, input.now) : 0
+      const overageMs = isOverageBilled(s, hourly)
+        ? hourlyDuration(s, hourly, ALL_TIME_RANGE, input.now)
+        : 0
       return [
         format(s.startedAt, 'yyyy-MM-dd', opts),
         format(s.startedAt, 'HH:mm:ss', opts),

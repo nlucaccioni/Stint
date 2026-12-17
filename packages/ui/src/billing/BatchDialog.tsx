@@ -14,7 +14,6 @@ import {
   fromLocalParts,
   monthSessions,
   toLocalParts,
-  unlockedTogether,
   type BatchEdits,
   type BillingBatch,
   type Client,
@@ -32,7 +31,7 @@ import { DeleteAction } from '../catalog/DeleteAction'
 import { useNow } from '../timer/useNow'
 import { amountLabel, formatDay, roundingLabel } from './format'
 import { SessionLine, SessionTick } from './SessionLine'
-import { monthNames, OverageLine, overageLabel, type OverageContext } from './overage'
+import { OverageLine, overageLabel, overageUnlockNote, type OverageContext } from './overage'
 import styles from './BillingView.module.css'
 
 export interface BatchDialogActions {
@@ -130,29 +129,31 @@ export function BatchDialog(props: BatchDialogProps) {
     if (!session?.billedOverage) {
       return 'Unlocking removes this session from the batch so it can be edited. It becomes unbilled.'
     }
-    const released = unlockedTogether(session, sessions, hourly)
-    const starts = new Set(
-      released.flatMap((s) => (hourly.months.get(s.id) ?? []).map((m) => m.start)),
-    )
-    const names = monthNames([...starts], zone, now)
-    const project = projectById.get(session.projectId)?.name ?? 'this project'
-    const out = lines.filter(
-      (l) =>
-        l.projectId === session.projectId && l.overageMonth !== null && starts.has(l.overageMonth),
-    )
-    const ms = out.reduce((n, l) => n + l.billedMs, 0)
-    const cents = out.every((l) => l.amountCents !== null)
-      ? out.reduce((n, l) => n + l.amountCents!, 0)
-      : null
-    const figures = `${formatClock(ms)}${cents === null ? '' : ` · ${formatMoney(cents, client.currency)}`}`
-    const which =
-      released.length === 1
-        ? 'this session'
-        : `all ${released.length} ${names} sessions on ${project}`
-    return (
-      `Unlocking this session unlocks ${which} and takes ${names}’s overage (${figures}) out ` +
-      'of this batch.'
-    )
+    return overageUnlockNote({
+      session,
+      batchSessions: sessions,
+      hourly,
+      projectName: projectById.get(session.projectId)?.name ?? 'this project',
+      zone,
+      now,
+      // The batch's lines for the months that unlock.
+      figures: (starts) => {
+        const out = lines.filter(
+          (l) =>
+            l.projectId === session.projectId &&
+            l.overageMonth !== null &&
+            starts.has(l.overageMonth),
+        )
+        const ms = out.reduce((n, l) => n + l.billedMs, 0)
+        const money = out.every((l) => l.amountCents !== null)
+          ? ` · ${formatMoney(
+              out.reduce((n, l) => n + l.amountCents!, 0),
+              client.currency,
+            )}`
+          : ''
+        return formatClock(ms) + money
+      },
+    })
   }
 
   function save(e: FormEvent) {

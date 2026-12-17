@@ -347,6 +347,10 @@ export function App() {
             onDelete={api.deleteSession}
             onUnlock={api.unlockSession}
             batch={billing.batches.find((b) => b.id === editing.session?.billingBatchId) ?? null}
+            batchSessions={billing.billedSessions.filter(
+              (s) => s.billingBatchId === editing.session?.billingBatchId,
+            )}
+            hourly={hourly}
             onClose={() => setEditing(null)}
           />
         )}

@@ -33,6 +33,7 @@ import { CheckInput, Checkbox } from '../components/Field'
 import { useDragTick } from '../components/useDragTick'
 import { SessionFilterSelects } from '../components/SessionFilterSelects'
 import { useNow } from '../timer/useNow'
+import { monthNames, sessionMonths } from '../billing/overage'
 import { BulkDelete, BulkMove } from './BulkDialogs'
 import styles from './SessionLog.module.css'
 
@@ -371,9 +372,18 @@ export function SessionLog(props: SessionLogProps) {
                       </span>
                     )}
                     {locked && (
-                      <span className={styles.tag} title="Billed sessions are locked">
+                      <span
+                        className={styles.tag}
+                        title={
+                          s.billedOverage
+                            ? 'Billing a month’s overage locks all its sessions'
+                            : 'Billed sessions are locked'
+                        }
+                      >
                         <Lock size={8} aria-hidden />{' '}
                         {billingStatus(s, batches) === 'paid' ? 'Paid' : 'Billed'}
+                        {s.billedOverage &&
+                          ` with ${monthNames(sessionMonths(s, hourly), zone, now)} Overage`}
                       </span>
                     )}
                     <span className={styles.times}>

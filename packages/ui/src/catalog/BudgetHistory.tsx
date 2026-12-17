@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Budget History, from a project's ⋯ menu (SPEC.md §6 "History"): how each period
 // of a rolling budget went, or each one-off budget (every restart), newest first.
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
   budgetHistory,
   formatHoursMinutes,
   formatMoney,
+  overageSplit,
   toLocalParts,
   type BudgetUsage,
   type BudgetUsageInput,
@@ -90,11 +91,14 @@ export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
                     </td>
                     {showOverage && (
                       <td className={styles.num}>
-                        {row.overage === null
-                          ? '—'
-                          : row.overage.ms === 0
-                            ? '0:00'
-                            : overageText(row.overage, currency)}
+                        <span className={styles.withTag}>
+                          {row.overage === null
+                            ? '—'
+                            : row.overage.ms === 0
+                              ? '0:00'
+                              : overageText(row.overage, currency)}
+                          {overageStatus(row, sessions, openedAt)}
+                        </span>
                       </td>
                     )}
                     {showFee && (
@@ -125,6 +129,34 @@ export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
       </div>
     </Dialog>
   )
+}
+
+/**
+ * A finished month's overage: Billed, Unbilled, or how much is still unbilled
+ * when time was added after billing (SPEC.md §6 "Overage in Billing").
+ */
+function overageStatus(
+  row: BudgetUsage,
+  sessions: BudgetUsageInput['sessions'],
+  now: number,
+): ReactNode {
+  if (row.inProgress || !row.overage || row.overage.ms === 0 || row.budget.capMinutes === null) {
+    return null
+  }
+  const { billedMs, unbilledMs } = overageSplit({
+    sessions: sessions.filter((s) => s.projectId === row.budget.projectId),
+    range: row.range,
+    capMinutes: row.budget.capMinutes,
+    overageMs: row.overage.ms,
+    now,
+  })
+  const label =
+    unbilledMs === 0
+      ? 'Billed'
+      : billedMs === 0
+        ? 'Unbilled'
+        : `${formatHoursMinutes(unbilledMs)} Unbilled`
+  return <Tag>{label}</Tag>
 }
 
 /** "Averaging 22:40 of 20hr over the last 6 months, over in 4 of 6." */

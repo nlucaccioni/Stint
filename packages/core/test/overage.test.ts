@@ -144,7 +144,8 @@ describe('filters and totals with fixed-fee projects', () => {
     expect(ids('billable')).toEqual(['over', 'hb'])
     expect(ids('nonBillable')).toEqual(['hn'])
     expect(ids('fixedFee')).toEqual(['within', 'over'])
-    expect(ids('unbilled')).toEqual(['hb', 'hn'])
+    // Unbilled overage counts as unbilled (SPEC.md §6 "Overage in Billing").
+    expect(ids('unbilled')).toEqual(['over', 'hb', 'hn'])
   })
 
   it('treats every session as hourly without fixed-fee information', () => {

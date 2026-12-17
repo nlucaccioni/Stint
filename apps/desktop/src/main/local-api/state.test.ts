@@ -119,6 +119,52 @@ describe('buildState', () => {
     })
   })
 
+  it('counts finished retainer months’ unbilled overage, as on the Billing page', () => {
+    const { acme } = setup()
+    // 2 included hours a month, overage billed hourly at the client's $100.
+    const retainer = api.createProject({
+      clientId: acme.id,
+      name: 'Retainer',
+      hourlyRateCents: null,
+      billableByDefault: true,
+      billingType: 'fixed',
+      budget: {
+        capMinutes: 120,
+        capCents: null,
+        period: 'month',
+        resetDay: 1,
+        feeCents: 100_000,
+        overage: 'hourly',
+      },
+    })
+    const work = (startedAt: number, hours: number) =>
+      api.createSession({
+        projectId: retainer.id,
+        startedAt,
+        endedAt: startedAt + hours * HOUR,
+        note: '',
+        billable: false,
+      })
+    work(Date.UTC(2026, 1, 3, 9), 3) // February: 1h over
+    work(Date.UTC(2026, 2, 2, 9), 5) // March, still going: never counted
+    expect(buildState(db, NOW, ZONE).totals).toMatchObject({
+      unbilledSeconds: 3600,
+      unbilledAmounts: [{ currency: 'USD', cents: 10_000 }],
+    })
+    api.createBatch({
+      clientId: acme.id,
+      rangeStart: 0,
+      rangeEnd: NOW,
+      sessionIds: [],
+      // The app bills in the computer's zone, so February starts at local midnight.
+      overageMonths: [`${retainer.id}:${new Date(2026, 1, 1).getTime()}`],
+      reference: '',
+      billedAt: NOW,
+      note: '',
+    })
+    expect(buildState(db, NOW, ZONE).totals).toMatchObject({ unbilledSeconds: 0 })
+  })
+
   it('marks a non-billable running timer, so clients only count billable time up', () => {
     const { admin } = setup()
     api.startTimer(admin.id)
