@@ -120,17 +120,31 @@ export function App() {
     (p) => p.id === timer.running?.projectId && p.billingType === 'fixed',
   )
   const liveNow = useNow(runningFixed)
-  const billingNow = runningFixed ? liveNow : 0
-  const hourly = useMemo(
+  // Without the running time: for Billing, which never counts it, so it doesn't
+  // redo its figures every second.
+  const settledHourly = useMemo(
     () =>
       hourlyBilling({
         projects: catalog.projects,
         budgets: catalog.budgets,
         sessions: allSessions,
-        now: billingNow,
+        now: 0,
         zone,
       }),
-    [catalog.projects, catalog.budgets, allSessions, billingNow, zone],
+    [catalog.projects, catalog.budgets, allSessions, zone],
+  )
+  const hourly = useMemo(
+    () =>
+      runningFixed
+        ? hourlyBilling({
+            projects: catalog.projects,
+            budgets: catalog.budgets,
+            sessions: allSessions,
+            now: liveNow,
+            zone,
+          })
+        : settledHourly,
+    [runningFixed, settledHourly, catalog.projects, catalog.budgets, allSessions, liveNow, zone],
   )
   const { billingRoundingMinutes, billingRoundingMode, billingRoundingScope } = prefs.preferences
   const rounding = useMemo(
@@ -303,8 +317,7 @@ export function App() {
                     unbilledSessions={billing.unbilledSessions}
                     billedSessions={billing.billedSessions}
                     allSessions={allSessions}
-                    budgets={catalog.budgets}
-                    hourly={hourly}
+                    hourly={settledHourly}
                     rounding={rounding}
                     zone={zone}
                     onCreateBatch={api.createBatch}

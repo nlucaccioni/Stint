@@ -9,10 +9,10 @@ import {
   daysWaiting,
   formatClock,
   inListOrder,
+  monthSessions,
   unbilledByClient,
   unbilledOverageMonths,
   type BillingBatch,
-  type Budget,
   type HourlyBilling,
   type Client,
   type Project,
@@ -37,10 +37,12 @@ export interface BillingViewProps extends BatchDialogActions {
   unbilledSessions: readonly Session[]
   /** Sessions in any batch. */
   billedSessions: readonly Session[]
-  /** Every session, and the budgets: for retainer overage. */
+  /** Every session: for retainer overage. */
   allSessions: readonly Session[]
-  budgets: readonly Budget[]
-  /** Which time is billed by the hour (hourlyBilling over all sessions). */
+  /**
+   * Which time is billed by the hour (hourlyBilling over all sessions). Running
+   * time doesn't matter here, so it needn't tick with a timer.
+   */
   hourly: HourlyBilling
   rounding: Rounding
   zone: string
@@ -51,35 +53,24 @@ type Open = { kind: 'create'; target: BillTarget } | { kind: 'batch'; batchId: s
 
 export function BillingView(props: BillingViewProps) {
   const { clients, projects, batches, unbilledSessions, billedSessions, rounding, zone } = props
-  const { allSessions, budgets, hourly } = props
+  const { allSessions, hourly } = props
   const now = useNow(true, 60_000)
   const [open, setOpen] = useState<Open>(null)
   const clientById = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients])
 
   // Finished retainer months with overage to bill (SPEC.md §6 "Overage in Billing").
-  const overage = useMemo<OverageContext>(
-    () => ({
-      months: unbilledOverageMonths({
-        projects,
-        budgets,
-        sessions: allSessions,
-        now,
-        zone,
-        billing: hourly,
-      }),
-      sessions: allSessions,
-      hourly,
-    }),
-    [projects, budgets, allSessions, now, zone, hourly],
-  )
+  const overage = useMemo<OverageContext>(() => {
+    const months = unbilledOverageMonths({ sessions: allSessions, billing: hourly, now })
+    return { months, sessions: monthSessions(months, allSessions), hourly }
+  }, [allSessions, now, hourly])
 
   // In the user's client order (SPEC.md §5 "Ordering").
   const unbilled = useMemo(
     () =>
       inListOrder(
-        // All sessions: a month's overage includes sessions not marked billable.
+        // Hourly time, and the months' sessions (some aren't marked billable).
         unbilledByClient(
-          allSessions,
+          [...unbilledSessions.filter((s) => !hourly.fixed.has(s.projectId)), ...overage.sessions],
           projects,
           clients,
           rounding,
@@ -91,7 +82,7 @@ export function BillingView(props: BillingViewProps) {
         clients,
         (row) => row.clientId,
       ),
-    [allSessions, projects, clients, rounding, now, zone, hourly, overage],
+    [unbilledSessions, projects, clients, rounding, now, zone, hourly, overage],
   )
 
   // Each batch's figures, using the rounding it was created with, and the

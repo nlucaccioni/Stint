@@ -11,6 +11,7 @@ import {
   formatClock,
   fromLocalParts,
   monthSessions,
+  overageCandidates,
   toLocalParts,
   type Client,
   type Project,
@@ -28,7 +29,7 @@ import { useNow } from '../timer/useNow'
 import { amountLabel, roundingLabel } from './format'
 import { ProjectPicker, type ProjectChoice } from './ProjectPicker'
 import { RoundingFields } from './RoundingFields'
-import { lockNotice, monthInRange, OverageLine, type OverageContext } from './overage'
+import { lockNotice, OverageLine, type OverageContext } from './overage'
 import { SessionLine, SessionTick } from './SessionLine'
 import styles from './BillingView.module.css'
 
@@ -75,10 +76,7 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
   const [clientId, setClientId] = useState(props.initial.clientId)
   const client = clients.find((c) => c.id === clientId)!
 
-  const clientMonths = (id: string) => {
-    const own = new Set(projects.filter((p) => p.clientId === id).map((p) => p.id))
-    return overage.months.filter((m) => own.has(m.projectId))
-  }
+  const clientMonths = (id: string) => overageCandidates(overage.months, projects, id, ALL)
   // The client's projects that have unbilled time or overage, in the user's order.
   const projectsWithTime = (id: string) => {
     const withTime = new Set([
@@ -149,20 +147,16 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
   const months = useMemo(
     () =>
       range
-        ? overage.months.filter(
-            (m) =>
-              projectIds.has(m.projectId) &&
-              projects.some((p) => p.id === m.projectId && p.clientId === clientId) &&
-              monthInRange(m, range),
+        ? overageCandidates(overage.months, projects, clientId, range).filter((m) =>
+            projectIds.has(m.projectId),
           )
         : [],
     [overage.months, projects, clientId, projectIds, range],
   )
   const chosen = candidates.filter((s) => !excluded.has(s.id))
   const chosenMonths = months.filter((m) => !excluded.has(m.key))
-  const monthKeys = new Set(chosenMonths.map((m) => m.key))
   const summary = billingSummary(
-    [...chosen, ...monthSessions(chosenMonths, overage.sessions, projects, clientId, monthKeys)],
+    [...chosen, ...monthSessions(chosenMonths, overage.sessions)],
     projects,
     client,
     rounding,

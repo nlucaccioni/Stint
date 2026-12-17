@@ -7,18 +7,20 @@ import {
   retainerOverage,
   unbilledOverageMonths,
   type HourlyBilling,
-  type HourlyBillingInput,
   type OverageMonth,
   type Project,
+  type Session,
 } from '@stint/core'
 import type { Db } from './db/connection'
 import { listBudgets } from './db/budgets'
 import { listProjectSessions } from './db/sessions'
 
-export interface OverageNow extends HourlyBillingInput {
+export interface OverageNow {
+  /** The sessions overage is worked out from: every retainer project's, in full. */
+  sessions: Session[]
   hourly: HourlyBilling
-  /** Finished retainer months with unbilled overage. */
-  months: OverageMonth[]
+  /** Finished retainer months with unbilled overage (worked out when asked for). */
+  months: () => OverageMonth[]
 }
 
 /**
@@ -30,7 +32,10 @@ export function overageNow(db: Db, projects: Project[], now: number, zone: strin
   const budgets = listBudgets(db)
   const withOverage = [...new Set(budgets.filter(retainerOverage).map((b) => b.projectId))]
   const sessions = withOverage.length > 0 ? listProjectSessions(db, withOverage) : []
-  const input = { projects, budgets, sessions, now, zone }
-  const hourly = hourlyBilling(input)
-  return { ...input, hourly, months: unbilledOverageMonths({ ...input, billing: hourly }) }
+  const hourly = hourlyBilling({ projects, budgets, sessions, now, zone })
+  return {
+    sessions,
+    hourly,
+    months: () => unbilledOverageMonths({ sessions, billing: hourly, now }),
+  }
 }

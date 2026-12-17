@@ -19,6 +19,8 @@ import type { Budget, Project, Session, TimeRange } from './types'
 export interface SessionMonth {
   /** The month's start (clipped to its budget record's start): identifies the month. */
   start: number
+  /** The month's end (clipped to the next record's start). */
+  end: number
   /** The session's overage time in that month (0 when it's within the included hours). */
   ms: number
 }
@@ -113,12 +115,17 @@ function walkSession(
       const before = used.get(key) ?? 0
       const overFrom = t + Math.max(0, record.capMinutes * 60_000 - before)
       if (overFrom < pieceEnd) spans.push({ start: overFrom, end: pieceEnd })
-      months.push({ start: range.start, ms: Math.max(0, pieceEnd - overFrom) })
+      months.push({ start: range.start, end: range.end, ms: Math.max(0, pieceEnd - overFrom) })
       used.set(key, before + (pieceEnd - t))
     }
     t = pieceEnd
   }
   return { spans, months }
+}
+
+/** The starts of the retainer months a session overlaps (see HourlyBilling.months). */
+export function sessionMonthStarts(s: Pick<Session, 'id'>, billing: HourlyBilling): number[] {
+  return (billing.months.get(s.id) ?? []).map((m) => m.start)
 }
 
 export function isFixedFee(s: Pick<Session, 'projectId'>, billing: HourlyBilling): boolean {
@@ -185,28 +192,25 @@ export interface OverageMonth {
  * first. A month is finished once it has ended and no timer is running in it;
  * the current month, still growing, is never offered.
  */
-export function unbilledOverageMonths(
-  input: HourlyBillingInput & { billing: HourlyBilling },
-): OverageMonth[] {
-  const { billing, now, zone } = input
+export function unbilledOverageMonths(input: {
+  /** The same sessions `billing` was worked out from. */
+  sessions: readonly Session[]
+  billing: HourlyBilling
+  now: number
+}): OverageMonth[] {
+  const { billing, now } = input
   const months = new Map<string, OverageMonth>()
   const running = new Map<string, number>() // project → its running session's start
   for (const s of input.sessions) {
     if (s.deletedAt === null && s.endedAt === null) running.set(s.projectId, s.startedAt)
   }
-  const recordsOf = new Map<string, Budget[]>()
   for (const s of input.sessions) {
     if (s.deletedAt !== null || isLocked(s) || !isFixedFee(s, billing)) continue
     for (const part of billing.months.get(s.id) ?? []) {
       const key = `${s.projectId}:${part.start}`
       let month = months.get(key)
       if (!month) {
-        let records = recordsOf.get(s.projectId)
-        if (!records) {
-          records = projectBudgets(input.budgets, s.projectId)
-          recordsOf.set(s.projectId, records)
-        }
-        const { range } = budgetPeriodAt(records, part.start, zone)
+        const range = { start: part.start, end: part.end }
         month = { key, projectId: s.projectId, range, ms: 0, sessionIds: [], trackedMs: 0 }
         months.set(key, month)
       }

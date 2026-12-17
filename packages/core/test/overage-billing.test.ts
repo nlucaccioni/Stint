@@ -50,14 +50,7 @@ const now = at(2026, 12, 10)
 const billingOf = (list: readonly Session[]): HourlyBilling =>
   hourlyBilling({ projects, budgets, sessions: list, now, zone })
 const monthsOf = (list: readonly Session[]) =>
-  unbilledOverageMonths({
-    projects,
-    budgets,
-    sessions: list,
-    now,
-    zone,
-    billing: billingOf(list),
-  })
+  unbilledOverageMonths({ sessions: list, now, billing: billingOf(list) })
 
 describe('unbilledOverageMonths', () => {
   it('offers finished months with overage, not the current one or months under', () => {

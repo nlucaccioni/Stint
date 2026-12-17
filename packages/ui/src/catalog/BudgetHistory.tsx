@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Budget History, from a project's ⋯ menu (SPEC.md §6 "History"): how each period
 // of a rolling budget went, or each one-off budget (every restart), newest first.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import {
   budgetHistory,
   formatHoursMinutes,
@@ -27,10 +27,11 @@ export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
   const { project, client, budgets, sessions, zone } = input
   // Measured once, as of opening: only the current row would change while it's open.
   const [openedAt] = useState(() => Date.now())
-  const { rows, recent } = useMemo(
-    () => budgetHistory({ project, client, budgets, sessions, zone, now: openedAt }),
-    [project, client, budgets, sessions, zone, openedAt],
-  )
+  const { rows, recent, statuses } = useMemo(() => {
+    const history = budgetHistory({ project, client, budgets, sessions, zone, now: openedAt })
+    const own = sessions.filter((s) => s.projectId === project.id)
+    return { ...history, statuses: history.rows.map((row) => overageStatus(row, own, openedAt)) }
+  }, [project, client, budgets, sessions, zone, openedAt])
   const currency = client.currency
   const fixed = project.billingType === 'fixed'
   const showOverage = rows.some((r) => r.overage !== null)
@@ -76,7 +77,7 @@ export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {rows.map((row, i) => (
                   <tr key={`${row.budget.id}:${row.range.start}`}>
                     <th scope="row">
                       <span className={styles.dates}>
@@ -97,7 +98,7 @@ export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
                             : row.overage.ms === 0
                               ? '0:00'
                               : overageText(row.overage, currency)}
-                          {overageStatus(row, sessions, openedAt)}
+                          {statuses[i] && <Tag>{statuses[i]}</Tag>}
                         </span>
                       </td>
                     )}
@@ -137,26 +138,25 @@ export function BudgetHistory({ onClose, ...input }: BudgetHistoryProps) {
  */
 function overageStatus(
   row: BudgetUsage,
+  /** The project's sessions. */
   sessions: BudgetUsageInput['sessions'],
   now: number,
-): ReactNode {
+): string | null {
   if (row.inProgress || !row.overage || row.overage.ms === 0 || row.budget.capMinutes === null) {
     return null
   }
   const { billedMs, unbilledMs } = overageSplit({
-    sessions: sessions.filter((s) => s.projectId === row.budget.projectId),
+    sessions,
     range: row.range,
     capMinutes: row.budget.capMinutes,
     overageMs: row.overage.ms,
     now,
   })
-  const label =
-    unbilledMs === 0
-      ? 'Billed'
-      : billedMs === 0
-        ? 'Unbilled'
-        : `${formatHoursMinutes(unbilledMs)} Unbilled`
-  return <Tag>{label}</Tag>
+  return unbilledMs === 0
+    ? 'Billed'
+    : billedMs === 0
+      ? 'Unbilled'
+      : `${formatHoursMinutes(unbilledMs)} Unbilled`
 }
 
 /** "Averaging 22:40 of 20hr over the last 6 months, over in 4 of 6." */

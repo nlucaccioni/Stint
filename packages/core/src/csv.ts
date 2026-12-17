@@ -56,9 +56,10 @@ export function sessionsToCsv(input: CsvInput): string {
       const project = projects.get(s.projectId)
       const client = project && clients.get(project.clientId)
       const ms = sessionDuration(s, input.now)
-      // Fixed-fee time has no billable flag that counts; only its overage is billed.
+      // Fixed-fee time has no billable flag that counts.
       const fixed = isFixedFee(s, hourly)
       const status = billingStatus(s, batches)
+      // Only overage is billed of a retainer session (or one billed with a month's overage).
       const overageMs = isOverageBilled(s, hourly)
         ? hourlyDuration(s, hourly, ALL_TIME_RANGE, input.now)
         : 0

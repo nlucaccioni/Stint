@@ -394,7 +394,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     const overage = overageNow(db, projects, ctx().now, localZone())
     const sessions = new Map(listUnbilledSessions(db).map((s) => [s.id, s]))
     for (const s of overage.sessions) sessions.set(s.id, s)
-    return { sessions: [...sessions.values()], overageMonths: overage.months }
+    return { sessions: [...sessions.values()], overageMonths: overage.months() }
   }
 
   /**

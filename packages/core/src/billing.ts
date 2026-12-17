@@ -7,7 +7,14 @@ import { tz } from '@date-fns/tz'
 import { update, type ChangeContext, type SessionChange } from './changes'
 import { StintError } from './errors'
 import { newId as defaultNewId } from './ids'
-import { ALL_HOURLY, isOverageBilled, type HourlyBilling, type OverageMonth } from './overage'
+import {
+  ALL_HOURLY,
+  isOverageBilled,
+  sessionMonthStarts,
+  type HourlyBilling,
+  type OverageMonth,
+} from './overage'
+import { ALL_TIME_RANGE } from './ranges'
 import { effectiveRate, exactAmountCents } from './rates'
 import { dayRange, sessionDuration } from './time'
 import type {
@@ -96,6 +103,37 @@ export function batchCandidates(
         s.startedAt < range.end,
     )
     .sort((a, b) => a.startedAt - b.startedAt)
+}
+
+/**
+ * Finished retainer months (unbilledOverageMonths) that can go into a batch for
+ * `clientId` (or just its project `projectId`): a month counts when its last day
+ * is within `range`.
+ */
+export function overageCandidates(
+  months: readonly OverageMonth[],
+  projects: readonly Project[],
+  clientId: string,
+  range: TimeRange,
+  projectId?: string,
+): OverageMonth[] {
+  const own = new Set(
+    projects
+      .filter((p) => p.clientId === clientId && (projectId === undefined || p.id === projectId))
+      .map((p) => p.id),
+  )
+  return months.filter(
+    (m) => own.has(m.projectId) && m.range.end - 1 >= range.start && m.range.end - 1 < range.end,
+  )
+}
+
+/** The sessions behind overage months, each once (even when it spans two months). */
+export function monthSessions(
+  months: readonly OverageMonth[],
+  sessions: readonly Session[],
+): Session[] {
+  const ids = new Set(months.flatMap((m) => m.sessionIds))
+  return sessions.filter((s) => ids.has(s.id))
 }
 
 export interface BillingSummary {
@@ -258,37 +296,17 @@ export function unbilledByClient(
   const result: UnbilledClient[] = []
   for (const client of clients) {
     const own = [
-      ...batchCandidates(sessions, projects, client.id, { start: 0, end: Infinity }),
-      ...monthSessions(months, sessions, projects, client.id),
+      ...batchCandidates(sessions, projects, client.id, ALL_TIME_RANGE),
+      ...monthSessions(overageCandidates(months, projects, client.id, ALL_TIME_RANGE), sessions),
     ]
     if (own.length === 0) continue
     result.push({
       clientId: client.id,
-      oldestStartedAt: Math.min(...own.map((s) => s.startedAt)),
+      oldestStartedAt: own.reduce((min, s) => Math.min(min, s.startedAt), Infinity),
       ...billingSummary(own, projects, client, rounding, now, zone, hourly),
     })
   }
   return result.sort((a, b) => b.billedMs - a.billedMs)
-}
-
-/**
- * The sessions behind a client's overage months (each once, even when it spans
- * two months). `keys` limits it to those months.
- */
-export function monthSessions(
-  months: readonly OverageMonth[],
-  sessions: readonly Session[],
-  projects: readonly Project[],
-  clientId: string,
-  keys?: ReadonlySet<string>,
-): Session[] {
-  const own = new Set(projects.filter((p) => p.clientId === clientId).map((p) => p.id))
-  const ids = new Set(
-    months
-      .filter((m) => own.has(m.projectId) && (!keys || keys.has(m.key)))
-      .flatMap((m) => m.sessionIds),
-  )
-  return sessions.filter((s) => ids.has(s.id))
 }
 
 /** The zone a batch's days are counted in: its own, or `zone` for older batches. */
@@ -347,12 +365,6 @@ export function createBatch(
   context: BatchContext & { rounding: Rounding },
   ctx: ChangeContext,
 ): BatchChanges {
-  const { hourly, overage } = chooseForBatch(
-    input.clientId,
-    input.sessionIds,
-    input.overageMonths ?? [],
-    context,
-  )
   const batch: BillingBatch = {
     id: (ctx.newId ?? defaultNewId)(),
     createdAt: ctx.now,
@@ -371,13 +383,7 @@ export function createBatch(
     roundingScope: context.rounding.scope,
     timeZone: input.timeZone,
   }
-  return {
-    batch,
-    sessions: [
-      ...lockInto(batch, hourly, context, false, ctx),
-      ...lockInto(batch, overage, context, true, ctx),
-    ],
-  }
+  return { batch, sessions: lockChoice(batch, input, context, ctx) }
 }
 
 /** Add more eligible sessions and overage months (same client) to an unpaid batch. */
@@ -388,74 +394,64 @@ export function addToBatch(
   ctx: ChangeContext,
 ): SessionChange[] {
   assertUnpaid(batch, 'Mark the batch unpaid before adding to it.')
-  const { hourly, overage } = chooseForBatch(
-    batch.clientId,
-    choice.sessionIds,
-    choice.overageMonths ?? [],
-    context,
-  )
-  return [
-    ...lockInto(batch, hourly, context, false, ctx),
-    ...lockInto(batch, overage, context, true, ctx),
-  ]
+  return lockChoice(batch, choice, context, ctx)
 }
 
-/** The sessions a batch choice locks: hourly ones, and every session of each month. */
-function chooseForBatch(
-  clientId: string,
-  sessionIds: readonly string[],
-  monthKeys: readonly string[],
+/**
+ * Lock a batch choice into the batch: each chosen session (eligible, see
+ * batchCandidates) and every session of each chosen month (marked
+ * billedOverage), at its current rate.
+ */
+function lockChoice(
+  batch: BillingBatch,
+  choice: { sessionIds: readonly string[]; overageMonths?: readonly string[] },
   context: BatchContext,
-): { hourly: Session[]; overage: Session[] } {
-  if (sessionIds.length === 0 && monthKeys.length === 0) {
+  ctx: ChangeContext,
+): SessionChange[] {
+  const keys = new Set(choice.overageMonths ?? [])
+  if (choice.sessionIds.length === 0 && keys.size === 0) {
     throw new StintError('batch-empty', 'Choose at least one session to bill.')
   }
   const eligible = new Map(
-    batchCandidates(context.sessions, context.projects, clientId, {
-      start: 0,
-      end: Infinity,
-    }).map((s) => [s.id, s]),
+    batchCandidates(context.sessions, context.projects, batch.clientId, ALL_TIME_RANGE).map((s) => [
+      s.id,
+      s,
+    ]),
   )
-  const hourly = sessionIds.map((id) => {
+  const hourly = choice.sessionIds.map((id) => {
     const s = eligible.get(id)
     if (!s) throw new StintError('not-eligible', 'One of the sessions can no longer be billed.')
     return s
   })
-  const keys = new Set(monthKeys)
-  const months = context.overageMonths ?? []
-  const own = new Set(context.projects.filter((p) => p.clientId === clientId).map((p) => p.id))
+  const offered = new Map(
+    overageCandidates(
+      context.overageMonths ?? [],
+      context.projects,
+      batch.clientId,
+      ALL_TIME_RANGE,
+    ).map((m) => [m.key, m]),
+  )
+  const ids = new Set<string>()
   for (const key of keys) {
-    const month = months.find((m) => m.key === key)
-    if (!month || !own.has(month.projectId)) {
+    const month = offered.get(key)
+    if (!month) {
       throw new StintError('not-eligible', 'One of the overage months can no longer be billed.')
     }
+    for (const id of month.sessionIds) ids.add(id)
   }
-  const overage = monthSessions(months, context.sessions, context.projects, clientId, keys)
+  const overage = context.sessions.filter((s) => ids.has(s.id))
   // Every session of each month must be there to lock, or its overage could change.
-  const wanted = months.filter((m) => keys.has(m.key)).flatMap((m) => m.sessionIds)
-  if (new Set(wanted).size !== overage.length) {
+  if (overage.length !== ids.size) {
     throw new StintError('not-eligible', 'One of the overage months can no longer be billed.')
   }
-  return { hourly, overage }
-}
 
-function lockInto(
-  batch: BillingBatch,
-  sessions: readonly Session[],
-  context: { projects: readonly Project[]; client: Client },
-  asOverage: boolean,
-  ctx: ChangeContext,
-): SessionChange[] {
   const projectById = new Map(context.projects.map((p) => [p.id, p]))
-  return sessions.map((s) => {
+  const lock = (s: Session, billedOverage: boolean) => {
     const project = projectById.get(s.projectId)
     const rate = project ? (effectiveRate(project, context.client)?.cents ?? null) : null
-    return update(ctx, s.id, {
-      billingBatchId: batch.id,
-      billedRateCents: rate,
-      billedOverage: asOverage,
-    })
-  })
+    return update(ctx, s.id, { billingBatchId: batch.id, billedRateCents: rate, billedOverage })
+  }
+  return [...hourly.map((s) => lock(s, false)), ...overage.map((s) => lock(s, true))]
 }
 
 const UNLOCKED = { billingBatchId: null, billedRateCents: null, billedOverage: false }
@@ -492,11 +488,11 @@ export function unlockedTogether(
       s.id !== session.id,
   )
   const released = [session]
-  const months = new Set((hourly.months.get(session.id) ?? []).map((m) => m.start))
+  const months = new Set(sessionMonthStarts(session, hourly))
   for (let grew = true; grew;) {
     grew = false
     for (let i = peers.length - 1; i >= 0; i--) {
-      const theirs = (hourly.months.get(peers[i]!.id) ?? []).map((m) => m.start)
+      const theirs = sessionMonthStarts(peers[i]!, hourly)
       if (!theirs.some((m) => months.has(m))) continue
       for (const m of theirs) months.add(m)
       released.push(peers.splice(i, 1)[0]!)

@@ -9,6 +9,8 @@ import {
   fromLocalParts,
   localSpan,
   toLocalParts,
+  ALL_HOURLY,
+  sessionMonthStarts,
   type BillingBatch,
   type Client,
   type HourlyBilling,
@@ -26,7 +28,7 @@ import { DateTimeInput, TimeInput } from '../components/TimeInput'
 import { DeleteAction } from '../catalog/DeleteAction'
 import formStyles from '../catalog/Form.module.css'
 import { useSubmit } from '../catalog/useSubmit'
-import { monthNames, overageUnlockNote, sessionMonths } from '../billing/overage'
+import { LOCK_REASON, monthNames, overageUnlockNote } from '../billing/overage'
 import styles from './SessionDialog.module.css'
 
 export interface NewSessionValues {
@@ -64,7 +66,7 @@ export interface SessionDialogProps {
   batch?: BillingBatch | null
   /** Its batch's sessions and which time is billed by the hour: a session billed
       as a month's overage unlocks with the whole month. */
-  batchSessions?: readonly Session[]
+  batchSessions: readonly Session[]
   hourly?: HourlyBilling
   onClose: () => void
 }
@@ -88,17 +90,16 @@ function LockedSession(props: SessionDialogProps & { session: Session }) {
   // Month names drop the year in the current year.
   const [openedAt] = useState(() => Date.now())
   const reference = batch?.reference ? ` (${batch.reference})` : ''
-  const overage = s.billedOverage && props.hourly ? props.hourly : null
-  const months = overage ? monthNames(sessionMonths(s, overage), zone, openedAt) : ''
+  const hourly = props.hourly ?? ALL_HOURLY
+  const months = monthNames(sessionMonthStarts(s, hourly), zone, openedAt)
   return (
     <Dialog title="Billed Time" onClose={props.onClose}>
       <div className={formStyles.form}>
         <p className={styles.locked}>
           <Lock size={14} aria-hidden />{' '}
-          {overage
+          {s.billedOverage
             ? `This time is ${status} with ${months}’s overage${reference}. Billing a month’s ` +
-              'overage locks all its sessions, including time within the included hours, so ' +
-              'the overage can’t change after it’s billed.'
+              `overage locks all its sessions, ${LOCK_REASON}.`
             : `This time is ${status}${reference}, so it can’t be changed. Unlock it to edit: ` +
               'it’s removed from the batch and becomes unbilled.'}
         </p>
@@ -128,11 +129,11 @@ function LockedSession(props: SessionDialogProps & { session: Session }) {
           warning=""
           deletion={{
             allowed: true,
-            question: overage
+            question: s.billedOverage
               ? overageUnlockNote({
                   session: s,
-                  batchSessions: props.batchSessions ?? [s],
-                  hourly: overage,
+                  batchSessions: props.batchSessions,
+                  hourly,
                   projectName: project?.name ?? 'this project',
                   zone,
                   now: openedAt,

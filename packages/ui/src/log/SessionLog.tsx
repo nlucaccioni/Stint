@@ -14,6 +14,7 @@ import {
   hourlyDuration,
   isFixedFee,
   isLocked,
+  sessionMonthStarts,
   sessionDuration,
   toLocalParts,
   type BillingBatch,
@@ -33,7 +34,7 @@ import { CheckInput, Checkbox } from '../components/Field'
 import { useDragTick } from '../components/useDragTick'
 import { SessionFilterSelects } from '../components/SessionFilterSelects'
 import { useNow } from '../timer/useNow'
-import { monthNames, sessionMonths } from '../billing/overage'
+import { monthNames } from '../billing/overage'
 import { BulkDelete, BulkMove } from './BulkDialogs'
 import styles from './SessionLog.module.css'
 
@@ -383,7 +384,7 @@ export function SessionLog(props: SessionLogProps) {
                         <Lock size={8} aria-hidden />{' '}
                         {billingStatus(s, batches) === 'paid' ? 'Paid' : 'Billed'}
                         {s.billedOverage &&
-                          ` with ${monthNames(sessionMonths(s, hourly), zone, now)} Overage`}
+                          ` with ${monthNames(sessionMonthStarts(s, hourly), zone, now)} Overage`}
                       </span>
                     )}
                     <span className={styles.times}>

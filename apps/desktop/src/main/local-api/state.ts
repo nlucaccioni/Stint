@@ -5,6 +5,7 @@ import {
   fixedFeeProjectIds,
   ALL_TIME_RANGE,
   computeTotals,
+  monthSessions,
   dayRange,
   effectiveRate,
   weekRange,
@@ -33,10 +34,9 @@ export function buildState(db: Db, now: number, zone: string): StateMessage {
   // sessions), so add it here; it's never in a finished month.
   const fixed = fixedFeeProjectIds(projects)
   const overage = overageNow(db, projects, now, zone)
-  const inMonths = new Set(overage.months.flatMap((m) => m.sessionIds))
   const unbilledSessions = [
     ...listUnbilledSessions(db).filter((s) => !fixed.has(s.projectId)),
-    ...overage.sessions.filter((s) => inMonths.has(s.id)),
+    ...monthSessions(overage.months(), overage.sessions),
   ]
   const runningUnbilled =
     running !== null &&

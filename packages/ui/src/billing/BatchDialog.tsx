@@ -12,7 +12,7 @@ import {
   formatClock,
   formatMoney,
   fromLocalParts,
-  monthSessions,
+  overageCandidates,
   toLocalParts,
   type BatchEdits,
   type BillingBatch,
@@ -379,16 +379,13 @@ function AddSessions(props: {
     { start: 0, end: Infinity },
     props.project?.id,
   )
-  const own = new Set(
-    props.projects
-      .filter(
-        (p) =>
-          p.clientId === props.client.id &&
-          (props.project === undefined || p.id === props.project.id),
-      )
-      .map((p) => p.id),
+  const months = overageCandidates(
+    props.overage.months,
+    props.projects,
+    props.client.id,
+    { start: 0, end: Infinity },
+    props.project?.id,
   )
-  const months = props.overage.months.filter((m) => own.has(m.projectId))
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const projectById = new Map(props.projects.map((p) => [p.id, p]))
   function pick(id: string, on: boolean) {
@@ -403,12 +400,7 @@ function AddSessions(props: {
   // Sessions an added month brings with it count too.
   const pickedCount =
     candidates.filter((s) => picked.has(s.id)).length +
-    monthSessions(
-      months.filter((m) => picked.has(m.key)),
-      props.overage.sessions,
-      props.projects,
-      props.client.id,
-    ).length
+    new Set(months.filter((m) => picked.has(m.key)).flatMap((m) => m.sessionIds)).size
   if (candidates.length === 0 && months.length === 0) {
     return (
       <p className={formStyles.note}>
