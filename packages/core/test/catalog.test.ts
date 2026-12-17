@@ -9,7 +9,8 @@ import {
   newProject,
   projectPatch,
 } from '../src/catalog'
-import { budget, ctx, project, session } from './fixtures'
+import { at, budget, ctx, project, session } from './fixtures'
+import type { Budget, BudgetTerms } from '../src/types'
 
 const now = 1_000
 
@@ -145,37 +146,118 @@ describe('projects', () => {
 })
 
 describe('budgetChange', () => {
-  const current = budget({ capMinutes: 600 })
+  // Wednesday 16 December 2026, noon (UTC, so periods are easy to read).
+  const today = at(2026, 12, 16, 12)
+  const dec1 = at(2026, 12, 1)
+  const monthly = budget({ capMinutes: 1200, period: 'month', resetDay: 1 })
+  const change = (
+    current: Budget | null,
+    terms: BudgetTerms | null | undefined,
+    more: { billingType?: 'hourly' | 'fixed'; billingTypeChanged?: boolean } = {},
+  ) =>
+    budgetChange(
+      {
+        projectId: 'p1',
+        billingType: more.billingType ?? 'hourly',
+        billingTypeChanged: more.billingTypeChanged ?? false,
+        current,
+        terms,
+        zone: 'UTC',
+      },
+      ctx(today),
+    )
 
-  it('updates the current record in place', () => {
-    expect(
-      budgetChange('p1', 'hourly', current, { ...NO_BUDGET, capMinutes: 900 }, ctx(now)),
-    ).toEqual({
+  it('gives a project’s first budget a record covering all its time', () => {
+    expect(change(null, { ...NO_BUDGET, capMinutes: 60 })).toMatchObject({
+      kind: 'insert',
+      budget: { projectId: 'p1', startsAt: 0, capMinutes: 60 },
+    })
+    expect(change(null, null)).toBeNull()
+  })
+
+  it('saves nothing when the terms are unchanged', () => {
+    expect(change(monthly, { ...monthly })).toBeNull()
+  })
+
+  it('applies a rolling budget’s new cap from the start of the current period', () => {
+    expect(change(monthly, { ...monthly, capMinutes: 1500 })).toMatchObject({
+      kind: 'insert',
+      budget: { startsAt: dec1, capMinutes: 1500, period: 'month' },
+    })
+  })
+
+  it('updates a rolling record that already starts in the current period', () => {
+    const fromDec1 = { ...monthly, startsAt: dec1 }
+    expect(change(fromDec1, { ...monthly, capMinutes: 1500 })).toEqual({
       kind: 'update',
       id: 'bud1',
-      patch: { ...NO_BUDGET, capMinutes: 900, updatedAt: now, deviceId: 'dev-A' },
+      patch: {
+        ...NO_BUDGET,
+        capMinutes: 1500,
+        period: 'month',
+        updatedAt: today,
+        deviceId: 'dev-A',
+      },
     })
   })
 
-  it('clears the current record when the budget is removed', () => {
-    expect(budgetChange('p1', 'hourly', current, null, ctx(now))).toMatchObject({
+  it('starts a new record at the current period’s start under a new reset day', () => {
+    // Reset on the 15th: the current period started yesterday-but-one, on 15 December.
+    expect(change(monthly, { ...monthly, resetDay: 15 })).toMatchObject({
+      kind: 'insert',
+      budget: { startsAt: at(2026, 12, 15), resetDay: 15 },
+    })
+  })
+
+  it('updates a total budget in place', () => {
+    const total = budget({ capMinutes: 600, startsAt: at(2026, 6, 1) })
+    expect(change(total, { ...NO_BUDGET, capMinutes: 900 })).toMatchObject({
       kind: 'update',
-      patch: NO_BUDGET,
+      patch: { capMinutes: 900 },
     })
   })
 
-  it('adds a record when the project has none, and nothing for no budget', () => {
+  it('keeps history when a budget is removed', () => {
+    // Rolling: an empty record from the period's start. Total: from now.
+    expect(change(monthly, null)).toMatchObject({
+      kind: 'insert',
+      budget: { startsAt: dec1, capMinutes: null, capCents: null },
+    })
+    expect(change(budget({ capMinutes: 600 }), null)).toMatchObject({
+      kind: 'insert',
+      budget: { startsAt: today, capMinutes: null },
+    })
+  })
+
+  it('starts a new record when the period type changes', () => {
+    expect(change(budget({ capMinutes: 600 }), { ...monthly })).toMatchObject({
+      kind: 'insert',
+      budget: { startsAt: dec1, period: 'month' },
+    })
+    expect(change(monthly, { ...NO_BUDGET, capMinutes: 600 })).toMatchObject({
+      kind: 'insert',
+      budget: { startsAt: today, period: 'total' },
+    })
+  })
+
+  it('starts a new record when the project becomes fixed-fee, so the fee counts from then', () => {
+    const fee = { ...NO_BUDGET, feeCents: 300_000 }
     expect(
-      budgetChange('p1', 'hourly', null, { ...NO_BUDGET, capMinutes: 60 }, ctx(now)),
-    ).toMatchObject({ kind: 'insert', budget: { projectId: 'p1', startsAt: 0, capMinutes: 60 } })
-    expect(budgetChange('p1', 'hourly', null, null, ctx(now))).toBeNull()
+      change(budget({ capMinutes: 600 }), fee, { billingType: 'fixed', billingTypeChanged: true }),
+    ).toMatchObject({ kind: 'insert', budget: { startsAt: today, feeCents: 300_000 } })
+  })
+
+  it('never starts a record before the current one', () => {
+    // A total budget restarted today, switched to monthly: the current record changes.
+    const restarted = budget({ capMinutes: 600, startsAt: today - 1000 })
+    expect(change(restarted, { ...monthly })).toMatchObject({ kind: 'update' })
   })
 
   it('needs a fee when a project becomes fixed-fee, even if the budget isn’t edited', () => {
-    expect(code(() => budgetChange('p1', 'fixed', current, undefined, ctx(now)))).toBe(
-      'invalid-budget',
-    )
-    expect(budgetChange('p1', 'fixed', budget({ feeCents: 5000 }), undefined, ctx(now))).toBeNull()
+    expect(
+      code(() => change(budget({ capMinutes: 600 }), undefined, { billingType: 'fixed' })),
+    ).toBe('invalid-budget')
+    expect(change(budget({ feeCents: 5000 }), undefined, { billingType: 'fixed' })).toBeNull()
   })
 })
 

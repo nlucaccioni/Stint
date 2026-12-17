@@ -55,7 +55,7 @@ export function validBudgetTerms(terms: BudgetTerms | null, billingType: Billing
     throw new StintError('invalid-budget', 'Unknown overage setting.')
   }
   // An hourly project keeps a fee it had (ignored while hourly), so switching back restores it.
-  if (billingType === 'hourly') return { ...terms, resetDay }
+  if (billingType === 'hourly') return pickTerms({ ...terms, resetDay })
 
   if (terms.feeCents === null) throw new StintError('invalid-budget', 'Enter the fee.')
   if (terms.capCents !== null) {
@@ -65,7 +65,19 @@ export function validBudgetTerms(terms: BudgetTerms | null, billingType: Billing
     throw new StintError('invalid-budget', 'A fixed fee is one-off or monthly.')
   }
   const overage = terms.period === 'month' && terms.capMinutes !== null ? terms.overage : 'none'
-  return { ...terms, resetDay, overage }
+  return pickTerms({ ...terms, resetDay, overage })
+}
+
+/** Just the terms, without a record's other fields (id, startsAt, sync fields). */
+function pickTerms(t: BudgetTerms): BudgetTerms {
+  return {
+    capMinutes: t.capMinutes,
+    capCents: t.capCents,
+    period: t.period,
+    resetDay: t.resetDay,
+    feeCents: t.feeCents,
+    overage: t.overage,
+  }
 }
 
 function validAmount(value: number | null, max: number, message: string): void {
@@ -144,6 +156,74 @@ export function budgetRange(
   }
 }
 
+/** How saving new terms changes a project's budget records (SPEC.md §6 "History"). */
+export type BudgetEdit =
+  /** Nothing to save. */
+  | { kind: 'none' }
+  /** Change the current record. */
+  | { kind: 'update' }
+  /** Start a new record at `startsAt`; earlier time keeps the current record's terms. */
+  | { kind: 'insert'; startsAt: number }
+
+export interface BudgetEditInput {
+  /** The project's current record, if any. */
+  current: Budget | null
+  /** The terms being saved, already validated (validBudgetTerms). */
+  next: BudgetTerms
+  /** The project's billing type after the save. */
+  billingType: BillingType
+  /** True when the save also switches the project between hourly and fixed-fee. */
+  billingTypeChanged: boolean
+  now: number
+  zone: string
+}
+
+/**
+ * Where saved budget terms take effect:
+ * - A rolling budget's new cap, fee or overage applies from the start of the
+ *   current period (updating the current record if it already starts there).
+ * - A new reset day, period (one-off ↔ rolling) or billing type starts a new
+ *   record: at the current period's start for a rolling budget, now for `total`.
+ * - Editing a `total` budget updates it; removing any budget starts an empty
+ *   record (from the period's start, or now for `total`), so history stays.
+ */
+export function planBudgetEdit(input: BudgetEditInput): BudgetEdit {
+  const { current, next, now, zone } = input
+  if (!current) return isEmptyBudget(next) ? { kind: 'none' } : { kind: 'insert', startsAt: 0 }
+  if (sameTerms(current, next) && !input.billingTypeChanged) return { kind: 'none' }
+
+  // An hourly project's "no budget" may still carry a fee it keeps for later.
+  const removed =
+    input.billingType === 'hourly' && next.capMinutes === null && next.capCents === null
+  let startsAt: number | null
+  if (removed) {
+    startsAt = current.period === 'total' ? now : budgetRange(current, now, zone).start
+  } else if (
+    input.billingTypeChanged ||
+    current.period !== next.period ||
+    (next.period !== 'total' && current.resetDay !== next.resetDay)
+  ) {
+    startsAt =
+      next.period === 'total' ? now : budgetRange({ ...next, startsAt: 0 }, now, zone).start
+  } else {
+    startsAt = next.period === 'total' ? null : budgetRange(current, now, zone).start
+  }
+  // A record that already starts there (or later) is the one to change.
+  if (startsAt === null || startsAt <= current.startsAt) return { kind: 'update' }
+  return { kind: 'insert', startsAt }
+}
+
+function sameTerms(a: BudgetTerms, b: BudgetTerms): boolean {
+  return (
+    a.capMinutes === b.capMinutes &&
+    a.capCents === b.capCents &&
+    a.period === b.period &&
+    a.resetDay === b.resetDay &&
+    a.feeCents === b.feeCents &&
+    a.overage === b.overage
+  )
+}
+
 /** True when the terms describe a retainer that charges hourly past its included hours. */
 export function retainerOverage(terms: BudgetTerms): terms is BudgetTerms & { capMinutes: number } {
   return terms.period === 'month' && terms.capMinutes !== null && terms.overage === 'hourly'
@@ -216,7 +296,9 @@ export function budgetUsage(input: BudgetUsageInput): BudgetUsage | null {
         : null
   if (!cap && !(fixed && budget.feeCents !== null)) return null
 
-  const range = budgetRange(budget, now, input.zone)
+  const period = budgetRange(budget, now, input.zone)
+  // A record that starts partway through a period (e.g. after a restart) counts from its start.
+  const range = { start: Math.max(period.start, budget.startsAt), end: period.end }
   const rate = effectiveRate(project, client)
   // An hours cap measures time spent, billable or not; money only comes from billable time.
   const billableOnly = cap?.unit === 'cents'

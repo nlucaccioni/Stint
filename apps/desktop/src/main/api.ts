@@ -356,6 +356,11 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     return { updatedAt: now, deviceId }
   }
 
+  /** The computer's time zone, for budget periods. */
+  function localZone(): string {
+    return deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  }
+
   function timerState(): TimerState {
     return { running: getRunningSession(db) }
   }
@@ -541,7 +546,17 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
       const patch = projectPatch(edits, ctx())
       const next = { ...project, ...patch }
       const current = budgetAt(listBudgets(db), projectId, ctx().now)
-      const change = budgetChange(projectId, next.billingType, current, edits.budget, ctx())
+      const change = budgetChange(
+        {
+          projectId,
+          billingType: next.billingType,
+          billingTypeChanged: next.billingType !== project.billingType,
+          current,
+          terms: edits.budget,
+          zone: localZone(),
+        },
+        ctx(),
+      )
       // Only checked when the budget changes: a rate removed later just shows "No rate".
       if (change) {
         const terms: BudgetTerms =
@@ -867,7 +882,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
             reference: input.reference,
             billedAt: input.billedAt,
             note: input.note,
-            timeZone: deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timeZone: localZone(),
           },
           {
             sessions: listUnbilledSessions(db),

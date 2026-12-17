@@ -8,8 +8,10 @@ import {
   NO_BUDGET,
   parseHours,
   parseMoney,
+  planBudgetEdit,
   toHoursInput,
   toMoneyInput,
+  validBudgetTerms,
   weekStartDayToIso,
   type BillingType,
   type Budget,
@@ -69,6 +71,8 @@ export interface ProjectFormProps {
   project?: Project
   /** The project's current budget record, if it has one. */
   budget?: Budget | null
+  /** For budget periods: when an edit takes effect. */
+  zone: string
   /**
    * How much of the project's unbilled time would change to `billable` (ms). When
    * Billable is flipped and there's some, the user is asked whether to move it.
@@ -83,6 +87,7 @@ export function ProjectForm({
   client,
   project,
   budget: initial = null,
+  zone,
   timeToConvert,
   onSubmit,
   onClose,
@@ -128,6 +133,8 @@ export function ProjectForm({
   const [overage, setOverage] = useState<OverageMode>(initial?.overage ?? 'none')
 
   const fixed = billingType === 'fixed'
+  // "Now" for the history note; the form is open for moments, not across periods.
+  const [openedAt] = useState(() => Date.now())
   const offersOverage = feePeriod === 'month' && includedHours.trim() !== ''
   const billsOverage = offersOverage && overage === 'hourly'
   // Unbilled billable time that stops being billed by the hour when the project turns fixed-fee.
@@ -179,6 +186,38 @@ export function ProjectForm({
       ...kept,
     }
   }
+
+  /**
+   * When saving would start a new budget record, say from when: earlier periods
+   * keep their terms (SPEC.md §6 "History"). Nothing while the fields don't parse.
+   */
+  function historyNote(): string | null {
+    if (!project) return null
+    let next: BudgetTerms
+    try {
+      next = validBudgetTerms(budget(), billingType)
+    } catch {
+      return null
+    }
+    const now = openedAt
+    const plan = planBudgetEdit({
+      current: initial,
+      next,
+      billingType,
+      billingTypeChanged: billingType !== project.billingType,
+      now,
+      zone,
+    })
+    if (plan.kind !== 'insert' || plan.startsAt === 0) return null
+    if (plan.startsAt === now) return 'Starts a new budget today. Earlier time keeps the old terms.'
+    const date = new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: zone,
+    }).format(plan.startsAt)
+    return `Applies from ${date}, the start of this period. Earlier periods keep their terms.`
+  }
+  const note = historyNote()
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -403,6 +442,8 @@ export function ProjectForm({
             )}
           </>
         )}
+
+        {note && <p className={styles.note}>{note}</p>}
 
         {error && (
           <p className={styles.error} role="alert">

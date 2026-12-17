@@ -279,6 +279,8 @@ A backup is one SQLite file holding everything in the database: clients, project
 - Editing a rolling budget (cap, fee, overage) applies from the start of the current period: the current period uses the new terms, earlier periods keep theirs. If a record already starts in the current period it's updated; otherwise a new record starts at the current period's start.
 - Changing a rolling budget's reset day starts a new record at the start of the current period under the new reset day. The period before it ends there, so it may be shorter than usual.
 - Editing a `total` budget updates its current record (raising or lowering the cap doesn't start a new one).
+- Changing the period type (one-off ↔ rolling) or the project's billing type (hourly ↔ fixed-fee) starts a new record: at the current period's start for a rolling budget, from now for `total`. So a new one-off fee doesn't count the project's earlier hourly time. A new record never starts before the current one; if it would, the current record is changed instead.
+- Saving the project form without changing the budget saves no budget change. When a save would start a new record, the form says so ("Applies from Dec 1, the start of this period. Earlier periods keep their terms.").
 - **Restart Budget** (⋯ menu, `total` budgets only, with confirmation): starts a new record from now, with the same terms or a new cap (and fee, for fixed-fee projects). The bar starts again from 0; earlier time isn't deleted and the previous budget stays in Budget History with its final usage. A running session is split across the two at the restart time for counting. Confirmation: "Restart Budget?" / "The budget bar starts again from 0 today. Your tracked time isn't deleted, and the previous budget stays in Budget History." / Cancel, Restart Budget.
 - Removing a budget starts a record with no cap and no fee (from the current period's start for rolling budgets, from now for `total`), so the history stays.
 
@@ -439,7 +441,7 @@ The C# plugin should stay small. Include clear comments, since the owner is new 
 4. **Local API + MX Keypad plugin** — WebSocket server, `docs/protocol.md`, C# plugin with the actions above.
    - **Backups** (added after Phase 4): automatic backups before migrations, Back Up… and Restore… (§6 Backups). Ships before the next schema change.
    - **Fixed-fee projects and budget history** (added after Phase 4, before sync), in three parts:
-     - Part 1: Budget records and the migration, `billingType`, fixed-fee projects (fee, period, hidden Billable toggle, row time, pill), hours caps counting all time, effective rate, retainer overage, the Billable / Fixed Fee filters, Totals and CSV. Until Part 2, editing a budget changes its current record in place (no new history entry).
+     - Part 1: Budget records and the migration, `billingType`, fixed-fee projects (fee, period, hidden Billable toggle, row time, pill), hours caps counting all time, effective rate, retainer overage, the Billable / Fixed Fee filters, Totals and CSV.
      - Part 2: budget history rules (edits from the current period, reset-day changes, removing a budget), Restart Budget, Budget History dialog and its summary line.
      - Part 3: Overage in Billing (finished months' retainer overage as a billable line, batched with that month's sessions).
 5. **Accounts + sync.**

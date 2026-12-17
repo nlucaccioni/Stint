@@ -23,6 +23,7 @@ beforeEach(() => {
     deviceId: 'dev-test',
     appInfo: { version: '0.0.0', platform: 'win32' },
     now: () => clock,
+    timeZone: () => 'UTC',
     onTimerChanged: (state) => timerEvents.push(state),
   })
 })
@@ -112,12 +113,26 @@ describe('projects', () => {
     const [record] = api.listBudgets()
     expect(record).toMatchObject({ projectId: project.id, startsAt: 0, ...budget })
 
-    const money = { ...NO_BUDGET, capCents: 500_000 }
-    api.updateProject(project.id, { budget: money })
-    // Edited in place: still one record.
-    expect(api.listBudgets()).toEqual([expect.objectContaining({ id: record!.id, ...money })])
+    // A new cap applies from the start of the current period (15 February, the
+    // reset day before 10 March); earlier periods keep 20 hours.
+    const feb15 = Date.UTC(2026, 1, 15)
+    api.updateProject(project.id, { budget: { ...budget, capMinutes: 1500 } })
+    expect(api.listBudgets()).toEqual([
+      expect.objectContaining({ id: record!.id, capMinutes: 1200 }),
+      expect.objectContaining({ startsAt: feb15, capMinutes: 1500 }),
+    ])
+    // Edited again in the same period: that record changes.
+    api.updateProject(project.id, { budget: { ...budget, capMinutes: 1800 } })
+    expect(api.listBudgets().map((b) => b.capMinutes)).toEqual([1200, 1800])
+    // Removed: the period gets an empty record, so the history stays.
     api.updateProject(project.id, { budget: null })
-    expect(api.listBudgets()).toEqual([expect.objectContaining({ id: record!.id, ...NO_BUDGET })])
+    expect(api.listBudgets()).toEqual([
+      expect.objectContaining({ capMinutes: 1200 }),
+      expect.objectContaining({ startsAt: feb15, ...NO_BUDGET }),
+    ])
+    // Saving the form again with no budget changes nothing.
+    api.updateProject(project.id, { name: 'Renamed', budget: null })
+    expect(api.listBudgets()).toHaveLength(2)
   })
 
   it('makes a project fixed-fee only with a fee, and keeps the fee if it goes back to hourly', () => {
@@ -143,7 +158,11 @@ describe('projects', () => {
       api.updateProject(project.id, { billingType: 'fixed', budget: retainer }).billingType,
     ).toBe('fixed')
     expect(api.updateProject(project.id, { billingType: 'hourly' }).billingType).toBe('hourly')
-    expect(api.listBudgets()).toEqual([expect.objectContaining(retainer)])
+    // Switching starts a record for this month with the same terms; the fee is kept.
+    expect(api.listBudgets()).toEqual([
+      expect.objectContaining({ startsAt: 0, ...retainer }),
+      expect.objectContaining({ startsAt: Date.UTC(2026, 2, 1), ...retainer }),
+    ])
     // Going back to fixed-fee needs nothing more: the fee is still there.
     expect(api.updateProject(project.id, { billingType: 'fixed' }).billingType).toBe('fixed')
   })

@@ -252,6 +252,7 @@ export function ClientsView(props: ClientsViewProps) {
           client={editing.client}
           project={editing.project}
           budget={editing.project && budgetAt(props.budgets, editing.project.id, Date.now())}
+          zone={props.zone}
           timeToConvert={(billable) => {
             if (!editing.project) return 0
             const now = Date.now()

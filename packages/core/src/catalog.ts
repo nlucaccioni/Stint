@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Creating and editing clients and projects. Each function validates, then returns
 // a complete record (new) or the fields to change (edit), stamped with sync fields.
-import { isEmptyBudget, validBudgetTerms } from './budget'
+import { isEmptyBudget, planBudgetEdit, validBudgetTerms } from './budget'
 import { newId as defaultNewId } from './ids'
 import { keyBetween } from './order'
 import type { ChangeContext } from './changes'
@@ -103,30 +103,52 @@ export function projectPatch(edits: ProjectEdits, ctx: ChangeContext): Partial<P
 export type BudgetChange =
   { kind: 'insert'; budget: Budget } | { kind: 'update'; id: string; patch: Partial<Budget> }
 
+export interface BudgetChangeInput {
+  projectId: string
+  /** The project's billing type after the save. */
+  billingType: BillingType
+  /** True when the save also switches the project between hourly and fixed-fee. */
+  billingTypeChanged: boolean
+  /** The project's current record (budgetAt now), if any. */
+  current: Budget | null
+  /** The terms being saved; null = no budget, undefined = unchanged. */
+  terms: BudgetTerms | null | undefined
+  /** For the current period of a rolling budget. */
+  zone: string
+}
+
 /**
- * Saving a project's budget terms (`undefined` = unchanged). The current record
- * is updated in place; a project without one gets a record covering all its
- * time. A fixed-fee project must end up with a fee. Returns null when nothing
- * needs saving.
+ * Saving a project's budget terms, following the history rules in planBudgetEdit.
+ * A project's first record covers all its time. A fixed-fee project must end up
+ * with a fee. Returns null when nothing needs saving.
  */
-export function budgetChange(
-  projectId: string,
-  billingType: BillingType,
-  current: Budget | null,
-  terms: BudgetTerms | null | undefined,
-  ctx: ChangeContext,
-): BudgetChange | null {
-  if (terms === undefined) {
+export function budgetChange(input: BudgetChangeInput, ctx: ChangeContext): BudgetChange | null {
+  const { current } = input
+  if (input.terms === undefined && !(input.billingTypeChanged && current)) {
     // Still check a fixed-fee project has its fee (e.g. when only the billing type changed).
-    validBudgetTerms(current, billingType)
+    validBudgetTerms(current, input.billingType)
     return null
   }
-  const valid = validBudgetTerms(terms, billingType)
-  if (current) {
-    return { kind: 'update', id: current.id, patch: { ...valid, ...stamp(ctx) } }
+  const next = validBudgetTerms(
+    input.terms === undefined ? current : input.terms,
+    input.billingType,
+  )
+  const plan = planBudgetEdit({
+    current,
+    next,
+    billingType: input.billingType,
+    billingTypeChanged: input.billingTypeChanged,
+    now: ctx.now,
+    zone: input.zone,
+  })
+  switch (plan.kind) {
+    case 'none':
+      return null
+    case 'update':
+      return { kind: 'update', id: current!.id, patch: { ...next, ...stamp(ctx) } }
+    case 'insert':
+      return { kind: 'insert', budget: newBudget(input.projectId, plan.startsAt, next, ctx) }
   }
-  if (isEmptyBudget(valid)) return null
-  return { kind: 'insert', budget: newBudget(projectId, 0, valid, ctx) }
 }
 
 function newBudget(
