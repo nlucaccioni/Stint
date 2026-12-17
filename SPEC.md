@@ -289,7 +289,8 @@ A backup is one SQLite file holding everything in the database: clients, project
 
 - Rolling budgets: one row per period: dates, time used, cap, over/under (e.g. "+4:30" or "−1:50"), and for retainers the overage time and amount and the effective rate. The current period is included and marked as in progress.
 - `total` budgets: one row per budget (each restart), with its dates, final usage, cap, and for fixed-fee projects the fee and effective rate.
-- A summary line above rolling budgets covers the last 6 complete periods (fewer if there aren't 6): "Averaging 22:40 of 20h over the last 6 months, over in 4 of 6." This is for deciding whether a retainer's hours should change.
+- A summary line above rolling budgets covers the last 6 complete periods (fewer if there aren't 6): "Averaging 22:40 of 20hr over the last 6 months, over in 4 of 6." This is for deciding whether a retainer's hours should change. "of 20hr" is left out when the cap changed during those periods.
+- History starts at the project's first session (a budget covering all time doesn't list the years before it). Every period from then on is listed, including ones with no time. Stretches with no budget aren't listed. Usage and overage are measured exactly as the budget bar and the overage in Totals measure them, so they always agree.
 
 ### Fixed-fee projects
 

@@ -5,6 +5,7 @@
 import { useState, type CSSProperties } from 'react'
 import {
   budgetAt,
+  isEmptyBudget,
   favoriteSlot,
   formatHoursMinutes,
   formatMoney,
@@ -45,6 +46,7 @@ import { useReorder } from './useReorder'
 import { ClientForm } from './ClientForm'
 import { ConfirmDelete, type DeleteTarget } from './ConfirmDelete'
 import { ProjectForm } from './ProjectForm'
+import { BudgetHistory } from './BudgetHistory'
 import { RestartBudget } from './RestartBudget'
 import { TimeStack } from './TimeStack'
 import styles from './ClientsView.module.css'
@@ -103,6 +105,7 @@ type Editing =
   | { kind: 'client'; client?: Client }
   | { kind: 'project'; client: Client; project?: Project }
   | { kind: 'restart'; client: Client; project: Project; budget: Budget }
+  | { kind: 'history'; client: Client; project: Project }
   | null
 
 export function ClientsView(props: ClientsViewProps) {
@@ -122,6 +125,12 @@ export function ClientsView(props: ClientsViewProps) {
     now,
     zone: props.zone,
   })
+  // Projects with a budget, now or in the past, for Budget History.
+  const withHistory = new Set(
+    props.budgets
+      .filter((b) => b.deletedAt === null && b.startsAt <= now && !isEmptyBudget(b))
+      .map((b) => b.projectId),
+  )
   const hasArchived = clients.some((c) => c.archived) || projects.some((p) => p.archived)
   const visibleClients = clients.filter((c) => showArchived || !c.archived)
   const close = () => setEditing(null)
@@ -184,6 +193,7 @@ export function ClientsView(props: ClientsViewProps) {
                 client={client}
                 projects={shown}
                 summaries={summaries}
+                withHistory={withHistory}
                 reorder={clientOrder}
                 onMoveProject={(id, beforeId) => act(props.onMoveProject(id, beforeId))}
                 collapsed={props.collapsedClientIds.has(client.id)}
@@ -208,6 +218,7 @@ export function ClientsView(props: ClientsViewProps) {
                 onRestartBudget={(project, budget) =>
                   setEditing({ kind: 'restart', client, project, budget })
                 }
+                onShowBudgetHistory={(project) => setEditing({ kind: 'history', client, project })}
                 onShowProjectTime={(project) =>
                   props.onShowTime({ kind: 'project', id: project.id })
                 }
@@ -286,6 +297,17 @@ export function ClientsView(props: ClientsViewProps) {
           onClose={close}
         />
       )}
+      {editing?.kind === 'history' && (
+        <BudgetHistory
+          project={editing.project}
+          client={editing.client}
+          budgets={props.budgets}
+          sessions={props.sessions}
+          now={now}
+          zone={props.zone}
+          onClose={close}
+        />
+      )}
       {deleting && <ConfirmDelete target={deleting} onClose={() => setDeleting(null)} />}
     </section>
   )
@@ -295,6 +317,8 @@ interface ClientCardProps {
   client: Client
   projects: readonly Project[]
   summaries: ReadonlyMap<string, ProjectSummary>
+  /** Projects that have Budget History to show. */
+  withHistory: ReadonlySet<string>
   /** The client list's drag-to-reorder. */
   reorder: ReturnType<typeof useReorder>
   onMoveProject: (id: string, beforeId: string | null) => void
@@ -310,12 +334,21 @@ interface ClientCardProps {
   onAddProject: () => void
   onEditProject: (project: Project) => void
   onRestartBudget: (project: Project, budget: Budget) => void
+  onShowBudgetHistory: (project: Project) => void
   onShowProjectTime: (project: Project) => void
   onArchiveProject: (project: Project) => void
   onDeleteProject: (project: Project) => void
 }
 
-function ClientCard({ client, projects, summaries, reorder, collapsed, ...on }: ClientCardProps) {
+function ClientCard({
+  client,
+  projects,
+  summaries,
+  withHistory,
+  reorder,
+  collapsed,
+  ...on
+}: ClientCardProps) {
   const running = projects.some((p) => p.id === on.runningProjectId)
   const projectOrder = useReorder(
     `projects:${client.id}`,
@@ -397,6 +430,11 @@ function ClientCard({ client, projects, summaries, reorder, collapsed, ...on }: 
                     onToggleTimer={() => on.onToggleTimer(project)}
                     onEdit={() => on.onEditProject(project)}
                     onRestartBudget={(budget) => on.onRestartBudget(project, budget)}
+                    onShowBudgetHistory={
+                      withHistory.has(project.id)
+                        ? () => on.onShowBudgetHistory(project)
+                        : undefined
+                    }
                     onShowTime={() => on.onShowProjectTime(project)}
                     onArchive={() => on.onArchiveProject(project)}
                     onDelete={() => on.onDeleteProject(project)}
@@ -428,6 +466,8 @@ function ProjectRow(props: {
   onToggleTimer: () => void
   onEdit: () => void
   onRestartBudget: (budget: Budget) => void
+  /** Set when the project has Budget History to show. */
+  onShowBudgetHistory?: () => void
   onShowTime: () => void
   onArchive: () => void
   onDelete: () => void
@@ -487,6 +527,9 @@ function ProjectRow(props: {
           items={[
             { label: 'Edit', onSelect: props.onEdit },
             { label: 'Show Time', onSelect: props.onShowTime },
+            ...(props.onShowBudgetHistory
+              ? [{ label: 'Budget History', onSelect: props.onShowBudgetHistory }]
+              : []),
             ...(restartable
               ? [{ label: 'Restart Budget…', onSelect: () => props.onRestartBudget(restartable) }]
               : []),

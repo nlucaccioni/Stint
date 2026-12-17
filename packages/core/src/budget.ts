@@ -252,8 +252,13 @@ export interface Overage {
 export interface BudgetUsage {
   budget: Budget
   billingType: BillingType
-  /** The stretch being measured: the current period, or since the budget started. */
+  /**
+   * The stretch being measured: a period, or since a `total` budget started.
+   * Clipped to the record's own start, and to the next record's for past ones.
+   */
   range: TimeRange
+  /** True for the stretch that includes now (the current period). */
+  inProgress: boolean
   /** All of the project's time in `range` (a money cap counts only the billable part). */
   spentMs: number
   /** The cap that applies to this project, if any. */
@@ -271,7 +276,7 @@ export interface BudgetUsage {
 export interface BudgetUsageInput {
   project: Project
   client: Client
-  /** Any budget records; this project's current one is used. */
+  /** Any budget records; this project's are used. */
   budgets: readonly Budget[]
   /** Any sessions; only this project's non-deleted ones count. */
   sessions: readonly Session[]
@@ -281,12 +286,116 @@ export interface BudgetUsageInput {
 
 /**
  * How the project's current budget stands, or null when nothing applies to it:
- * no budget, or (on an hourly project) one without a cap.
+ * no budget, or (on an hourly project) one without a cap. The current row of
+ * budgetHistory, measured the same way.
  */
 export function budgetUsage(input: BudgetUsageInput): BudgetUsage | null {
-  const { project, client, now } = input
+  const { project, now } = input
   const budget = budgetAt(input.budgets, project.id, now)
   if (!budget) return null
+  const period = budgetRange(budget, now, input.zone)
+  // A record that starts partway through a period (e.g. after a restart) counts from its start.
+  const range = { start: Math.max(period.start, budget.startsAt), end: period.end }
+  return measure(input, projectSessions(input), budget, range, true)
+}
+
+export interface BudgetHistory {
+  /** Newest first: one row per period of a rolling budget, one per `total` budget. */
+  rows: BudgetUsage[]
+  /** The last complete rolling periods with a cap (up to 6), for the summary line. */
+  recent: RecentPeriods | null
+}
+
+export interface RecentPeriods {
+  /** How many periods (1–6). */
+  count: number
+  /** 'month' or 'week' when they're all the same kind, else null. */
+  period: 'week' | 'month' | null
+  unit: BudgetCap['unit']
+  /** Average used, in the cap's unit. */
+  averageUsed: number
+  /** The cap when all of them had the same one, else null. */
+  cap: number | null
+  /** How many went over their cap. */
+  overCount: number
+}
+
+/**
+ * Budget History (SPEC.md §6 "History"): how each past and current budget did.
+ * Rolling budgets get a row per period, `total` budgets a row each (every restart
+ * is a new one). History starts at the project's first session, so a budget that
+ * covers all time doesn't list empty years before the work began.
+ */
+export function budgetHistory(input: BudgetUsageInput): BudgetHistory {
+  const { now, zone } = input
+  const sessions = projectSessions(input)
+  const firstWork = sessions.reduce((t, s) => Math.min(t, s.startedAt), now)
+  const records = projectBudgets(input.budgets, input.project.id).filter((b) => b.startsAt <= now)
+  const rows: BudgetUsage[] = []
+  records.forEach((record, i) => {
+    const nextStart = records[i + 1]?.startsAt ?? Infinity
+    const add = (range: TimeRange) => {
+      const inProgress = range.start <= now && now < range.end
+      const row = measure(input, sessions, record, range, inProgress)
+      if (row) rows.push(row)
+    }
+    if (record.period === 'total') {
+      // Shown from the first session when the record predates it (e.g. one covering all time).
+      add({ start: Math.max(record.startsAt, Math.min(firstWork, nextStart)), end: nextStart })
+      return
+    }
+    let t = Math.max(record.startsAt, firstWork)
+    while (t < nextStart && t <= now) {
+      const period = budgetRange(record, t, zone)
+      const range = {
+        start: Math.max(period.start, record.startsAt),
+        end: Math.min(period.end, nextStart),
+      }
+      add(range)
+      t = range.end
+    }
+  })
+  rows.reverse()
+  return { rows, recent: recentPeriods(rows) }
+}
+
+function recentPeriods(rows: readonly BudgetUsage[]): RecentPeriods | null {
+  const done = rows
+    .filter((r) => !r.inProgress && r.budget.period !== 'total' && r.used !== null && r.cap)
+    .slice(0, 6)
+  const unit = done[0]?.cap?.unit
+  if (!unit) return null
+  const same = done.filter((r) => r.cap!.unit === unit)
+  const caps = new Set(same.map((r) => r.cap!.amount))
+  const periods = new Set(same.map((r) => r.budget.period))
+  return {
+    count: same.length,
+    period: periods.size === 1 ? (same[0]!.budget.period as 'week' | 'month') : null,
+    unit,
+    averageUsed: same.reduce((n, r) => n + r.used!, 0) / same.length,
+    cap: caps.size === 1 ? same[0]!.cap!.amount : null,
+    overCount: same.filter((r) => r.fraction! > 1).length,
+  }
+}
+
+/** The project's live sessions. */
+function projectSessions(input: BudgetUsageInput): Session[] {
+  return input.sessions.filter((s) => s.projectId === input.project.id && s.deletedAt === null)
+}
+
+/**
+ * How one record did over `range`, or null when nothing applies (no cap, and no
+ * fee on a fixed-fee project). Retainer overage is the time past the included
+ * hours in the range, the same per-period count hourlyBilling makes.
+ */
+function measure(
+  input: BudgetUsageInput,
+  sessions: readonly Session[],
+  budget: Budget,
+  range: TimeRange,
+  inProgress: boolean,
+): BudgetUsage | null {
+  const { project, client, now } = input
   const fixed = project.billingType === 'fixed'
   const cap: BudgetCap | null =
     budget.capMinutes !== null
@@ -295,17 +404,12 @@ export function budgetUsage(input: BudgetUsageInput): BudgetUsage | null {
         ? { unit: 'cents', amount: budget.capCents }
         : null
   if (!cap && !(fixed && budget.feeCents !== null)) return null
-
-  const period = budgetRange(budget, now, input.zone)
-  // A record that starts partway through a period (e.g. after a restart) counts from its start.
-  const range = { start: Math.max(period.start, budget.startsAt), end: period.end }
   const rate = effectiveRate(project, client)
   // An hours cap measures time spent, billable or not; money only comes from billable time.
   const billableOnly = cap?.unit === 'cents'
   let spentMs = 0
   let cents = 0
-  for (const s of input.sessions) {
-    if (s.projectId !== project.id || s.deletedAt !== null) continue
+  for (const s of sessions) {
     if (billableOnly && !s.billable) continue
     const ms = clippedDuration(s, range, now)
     spentMs += ms
@@ -313,26 +417,23 @@ export function budgetUsage(input: BudgetUsageInput): BudgetUsage | null {
     const sessionRate = isLocked(s) ? s.billedRateCents : rate?.cents
     if (sessionRate != null) cents += exactAmountCents(ms, sessionRate)
   }
-
   let used: number | null = null
   if (cap?.unit === 'minutes') used = spentMs / 60_000
   else if (cap?.unit === 'cents' && rate !== null) used = Math.round(cents)
-
   let overage: Overage | null = null
   if (chargesOverage(project, budget)) {
     const ms = Math.max(0, spentMs - budget.capMinutes * 60_000)
     overage = { ms, cents: rate === null ? null : Math.round(exactAmountCents(ms, rate.cents)) }
   }
-
   const effectiveRateCents =
     fixed && budget.feeCents !== null && spentMs > 0
       ? Math.round(((budget.feeCents + (overage?.cents ?? 0)) * MS_PER_HOUR) / spentMs)
       : null
-
   return {
     budget,
     billingType: project.billingType,
     range,
+    inProgress,
     spentMs,
     cap,
     used,

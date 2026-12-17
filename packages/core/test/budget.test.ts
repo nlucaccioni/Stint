@@ -4,6 +4,7 @@ import {
   NO_BUDGET,
   assertBudgetHasRate,
   budgetAt,
+  budgetHistory,
   budgetRange,
   budgetUsage,
   isoToWeekStartDay,
@@ -13,6 +14,8 @@ import {
   weekStartDayToIso,
 } from '../src/budget'
 import { StintError } from '../src/errors'
+import { hourlyBilling, hourlyDuration } from '../src/overage'
+import { ALL_TIME_RANGE } from '../src/ranges'
 import type { BudgetTerms } from '../src/types'
 import { HOUR, at, budget, client, project, session } from './fixtures'
 
@@ -377,6 +380,121 @@ describe('budgetUsage', () => {
       const result = usage({ ...NO_BUDGET, feeCents: 1000, capCents: 5000 }, sessions, fixed)
       expect(result?.cap).toBeNull()
     })
+  })
+})
+
+describe('budgetHistory', () => {
+  // UTC keeps the period boundaries easy to read.
+  const zone = 'UTC'
+  const work = (id: string, y: number, mo: number, d: number, h: number) =>
+    session({ id, startedAt: at(y, mo, d, 9), endedAt: at(y, mo, d, 9) + h * HOUR })
+
+  it('lists each period of a rolling budget from the first session, newest first', () => {
+    const history = budgetHistory({
+      project: project(),
+      client: client(),
+      budgets: [budget({ ...hours(20, 'month'), startsAt: 0 })],
+      sessions: [work('a', 2026, 9, 3, 25), work('b', 2026, 10, 7, 12)],
+      now: at(2026, 11, 20),
+      zone,
+    })
+    expect(
+      history.rows.map((r) => [
+        new Date(r.range.start).toISOString().slice(0, 10),
+        r.spentMs / HOUR,
+        r.inProgress,
+      ]),
+    ).toEqual([
+      ['2026-11-01', 0, true],
+      ['2026-10-01', 12, false],
+      ['2026-09-01', 25, false],
+    ])
+    expect(history.recent).toEqual({
+      count: 2,
+      period: 'month',
+      unit: 'minutes',
+      averageUsed: 18.5 * 60,
+      cap: 1200,
+      overCount: 1,
+    })
+  })
+
+  it('measures each period against the terms it had, and a shortened period after a reset-day change', () => {
+    const budgets = [
+      budget({ id: 'b1', ...hours(20, 'month'), startsAt: 0 }),
+      budget({ id: 'b2', ...hours(30, 'month', 15), startsAt: at(2026, 10, 15) }),
+    ]
+    const { rows, recent } = budgetHistory({
+      project: project(),
+      client: client(),
+      budgets,
+      sessions: [work('a', 2026, 9, 3, 1)],
+      now: at(2026, 11, 20),
+      zone,
+    })
+    expect(rows.map((r) => [r.range.start, r.range.end, r.cap?.amount])).toEqual([
+      [at(2026, 11, 15), at(2026, 12, 15), 1800],
+      [at(2026, 10, 15), at(2026, 11, 15), 1800],
+      // October under the old terms ends early, where the new reset day starts.
+      [at(2026, 10, 1), at(2026, 10, 15), 1200],
+      [at(2026, 9, 1), at(2026, 10, 1), 1200],
+    ])
+    expect(recent?.cap).toBeNull()
+  })
+
+  it('gives each total budget (each restart) one row', () => {
+    const { rows, recent } = budgetHistory({
+      project: project(),
+      client: client(),
+      budgets: [
+        budget({ id: 'b1', ...hours(10), startsAt: 0 }),
+        budget({ id: 'b2', ...hours(8), startsAt: at(2026, 9, 10) }),
+      ],
+      sessions: [work('a', 2026, 9, 3, 6), work('b', 2026, 9, 15, 3)],
+      now: at(2026, 9, 20),
+      zone,
+    })
+    expect(rows.map((r) => [r.spentMs / HOUR, r.cap?.amount, r.inProgress])).toEqual([
+      [3, 480, true],
+      [6, 600, false],
+    ])
+    expect(recent).toBeNull()
+  })
+
+  it('leaves out stretches with no budget', () => {
+    const { rows } = budgetHistory({
+      project: project(),
+      client: client(),
+      budgets: [
+        budget({ id: 'b1', ...hours(10), startsAt: 0 }),
+        budget({ id: 'b2', ...NO_BUDGET, startsAt: at(2026, 9, 10) }),
+      ],
+      sessions: [work('a', 2026, 9, 3, 6)],
+      now: at(2026, 9, 20),
+      zone,
+    })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.inProgress).toBe(false)
+  })
+
+  it('agrees with the overage Totals and the log count, across a change of included hours', () => {
+    const retainer = (id: string, h: number, startsAt: number) =>
+      budget({ id, ...hours(h, 'month'), feeCents: 200_000, overage: 'hourly', startsAt })
+    const budgets = [retainer('b1', 10, 0), retainer('b2', 5, at(2026, 10, 1))]
+    const p = project({ billingType: 'fixed' })
+    const sessions = [
+      work('a', 2026, 9, 3, 12),
+      work('b', 2026, 10, 7, 4),
+      work('c', 2026, 10, 8, 3),
+    ]
+    const now = at(2026, 10, 20)
+    const { rows } = budgetHistory({ project: p, client: client(), budgets, sessions, now, zone })
+    expect(rows.map((r) => r.overage?.ms)).toEqual([2 * HOUR, 2 * HOUR])
+    const billing = hourlyBilling({ projects: [p], budgets, sessions, now, zone })
+    const logged = sessions.reduce((n, s) => n + hourlyDuration(s, billing, ALL_TIME_RANGE, now), 0)
+    expect(logged).toBe(rows.reduce((n, r) => n + r.overage!.ms, 0))
+    // Effective rate: ($2,000 + 2h × $100) ÷ 7h.
+    expect(rows[0]!.effectiveRateCents).toBe(Math.round(220_000 / 7))
   })
 })
 
