@@ -3,6 +3,7 @@
 // Sessions crossing the range edges only count the part inside the range, and a
 // running session counts up to `now`.
 import { isLocked } from './billing'
+import { ALL_HOURLY, hourlyDuration, type HourlyBilling } from './overage'
 import { effectiveRate, exactAmountCents } from './rates'
 import { clippedDuration, daysInRange } from './time'
 import type { Client, Money, Project, Session, TimeRange } from './types'
@@ -37,6 +38,10 @@ export interface TotalsInput {
   clients: readonly Client[]
   range: TimeRange
   now: number
+  /** Which time is billed by the hour (fixed-fee projects bill only overage). */
+  hourly?: HourlyBilling
+  /** Count only time billed by the hour (the Billable filter). */
+  billableOnly?: boolean
 }
 
 /** Running sums; cents stay unrounded until the end. */
@@ -45,14 +50,14 @@ class Accumulator {
   billableMs = 0
   private cents = new Map<string, number>()
 
-  add(ms: number, billable: boolean, rate: Money | null): void {
+  add(ms: number, billableMs: number, rate: Money | null): void {
     this.ms += ms
-    if (!billable) return
-    this.billableMs += ms
+    if (billableMs === 0) return
+    this.billableMs += billableMs
     if (rate) {
       this.cents.set(
         rate.currency,
-        (this.cents.get(rate.currency) ?? 0) + exactAmountCents(ms, rate.cents),
+        (this.cents.get(rate.currency) ?? 0) + exactAmountCents(billableMs, rate.cents),
       )
     }
   }
@@ -68,6 +73,7 @@ class Accumulator {
 export function computeTotals(input: TotalsInput): Totals {
   const projects = new Map(input.projects.map((p) => [p.id, p]))
   const clients = new Map(input.clients.map((c) => [c.id, c]))
+  const hourly = input.hourly ?? ALL_HOURLY
 
   const all = new Accumulator()
   const byClient = new Map<string, Accumulator>()
@@ -79,7 +85,8 @@ export function computeTotals(input: TotalsInput): Totals {
     const client = project && clients.get(project.clientId)
     if (!project || !client) continue
 
-    const ms = clippedDuration(session, input.range, input.now)
+    const billableMs = hourlyDuration(session, hourly, input.range, input.now)
+    const ms = input.billableOnly ? billableMs : clippedDuration(session, input.range, input.now)
     if (ms === 0) continue
 
     // Billed sessions keep the rate they were billed at (or none), so old invoices never change.
@@ -88,9 +95,9 @@ export function computeTotals(input: TotalsInput): Totals {
         ? null
         : { currency: client.currency, cents: session.billedRateCents }
       : effectiveRate(project, client)
-    all.add(ms, session.billable, rate)
-    getOrCreate(byClient, client.id).add(ms, session.billable, rate)
-    getOrCreate(byProject, project.id).add(ms, session.billable, rate)
+    all.add(ms, billableMs, rate)
+    getOrCreate(byClient, client.id).add(ms, billableMs, rate)
+    getOrCreate(byProject, project.id).add(ms, billableMs, rate)
   }
 
   return {
@@ -112,17 +119,24 @@ export interface DayTotal extends TimeRange {
   ms: number
 }
 
-/** Time per local day across `range` (days with no time are included as 0). */
+/**
+ * Time per local day across `range` (days with no time are included as 0). With
+ * `billableOnly`, only the time billed by the hour.
+ */
 export function dailyTotals(
   sessions: readonly Session[],
   range: TimeRange,
   zone: string,
   now: number,
+  hourly: HourlyBilling = ALL_HOURLY,
+  billableOnly = false,
 ): DayTotal[] {
   const live = sessions.filter((s) => s.deletedAt === null)
+  const measure = (s: Session, r: TimeRange) =>
+    billableOnly ? hourlyDuration(s, hourly, r, now) : clippedDuration(s, r, now)
   return daysInRange(range, zone).map((day) => {
     const clipped = { start: Math.max(day.start, range.start), end: Math.min(day.end, range.end) }
-    const ms = live.reduce((sum, s) => sum + clippedDuration(s, clipped, now), 0)
+    const ms = live.reduce((sum, s) => sum + measure(s, clipped), 0)
     return { ...day, ms }
   })
 }

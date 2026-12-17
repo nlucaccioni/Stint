@@ -1,89 +1,113 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Project budgets (SPEC.md §6 "Budgets"): an optional cap in hours or money, either
-// fixed for the life of the project or rolling weekly/monthly. Usage is always
-// derived from sessions; Stint never enforces the cap.
+// Project budgets and fixed fees (SPEC.md §6 "Budgets" and "Fixed-fee projects").
+// A budget is an optional cap in hours or money, for the whole stretch or rolling
+// weekly/monthly; a fixed-fee project's fee lives on the same record. Records
+// are kept as a history (SPEC.md §5 Budget). Usage is always derived from
+// sessions; Stint never enforces the cap.
 import { addMonths, setDate, startOfMonth } from 'date-fns'
 import { tz } from '@date-fns/tz'
 import { StintError } from './errors'
 import { isLocked } from './billing'
-import { effectiveRate, exactAmountCents } from './rates'
+import { effectiveRate, exactAmountCents, MS_PER_HOUR } from './rates'
 import { clippedDuration, weekRange, type WeekStartDay } from './time'
-import type { BudgetPeriod, Client, Project, Session, TimeRange } from './types'
+import type { BillingType, Budget, BudgetTerms, Client, Project, Session, TimeRange } from './types'
 
-/** A budget as entered: hours budgets are stored in minutes, money in cents. */
-export interface Budget {
-  unit: 'minutes' | 'cents'
-  amount: number
-  period: BudgetPeriod
-  /**
-   * When a rolling budget resets. Monthly: day of the month, 1–28. Weekly: ISO
-   * weekday, 1 = Monday … 7 = Sunday. Ignored for a fixed budget.
-   */
-  resetDay: number
-}
-
-type BudgetFields = Pick<
-  Project,
-  'budgetMinutes' | 'budgetCents' | 'budgetPeriod' | 'budgetResetDay'
->
-
-const ALL_TIME: TimeRange = { start: -Infinity, end: Infinity }
 const MAX_MINUTES = 100_000 * 60 // 100,000 hours
 const MAX_CENTS = 10_000_000_000 // 100 million in major units
 
-/** The project's budget, or null if it has none. */
-export function projectBudget(project: BudgetFields): Budget | null {
-  const { budgetPeriod: period, budgetResetDay: resetDay } = project
-  if (project.budgetMinutes !== null) {
-    return { unit: 'minutes', amount: project.budgetMinutes, period, resetDay }
-  }
-  if (project.budgetCents !== null) {
-    return { unit: 'cents', amount: project.budgetCents, period, resetDay }
-  }
-  return null
+/** No cap and no fee: what removing a budget saves. */
+export const NO_BUDGET: BudgetTerms = {
+  capMinutes: null,
+  capCents: null,
+  period: 'total',
+  resetDay: 1,
+  feeCents: null,
+  overage: 'none',
 }
 
-/** Validates a budget and turns it into project fields. null clears the budget. */
-export function budgetFields(budget: Budget | null): BudgetFields {
-  if (budget === null) {
-    return { budgetMinutes: null, budgetCents: null, budgetPeriod: 'total', budgetResetDay: 1 }
+/** Validates budget terms for a project of `billingType`. null = no budget (NO_BUDGET). */
+export function validBudgetTerms(terms: BudgetTerms | null, billingType: BillingType): BudgetTerms {
+  if (terms === null) {
+    if (billingType === 'fixed') throw new StintError('invalid-budget', 'Enter the fee.')
+    return NO_BUDGET
   }
-  const max = budget.unit === 'minutes' ? MAX_MINUTES : MAX_CENTS
-  if (!Number.isInteger(budget.amount) || budget.amount <= 0 || budget.amount > max) {
-    throw new StintError('invalid-budget', 'Budget must be a positive amount.')
+  if (terms.capMinutes !== null && terms.capCents !== null) {
+    throw new StintError('invalid-budget', 'A budget is in hours or money, not both.')
   }
-  if (!['total', 'week', 'month'].includes(budget.period)) {
+  validAmount(terms.capMinutes, MAX_MINUTES, 'Budget must be a positive amount.')
+  validAmount(terms.capCents, MAX_CENTS, 'Budget must be a positive amount.')
+  if (!['total', 'week', 'month'].includes(terms.period)) {
     throw new StintError('invalid-budget', 'Unknown budget period.')
   }
-  const resetDay = budget.period === 'total' ? 1 : budget.resetDay
-  const maxDay = budget.period === 'week' ? 7 : 28
+  const resetDay = terms.period === 'total' ? 1 : terms.resetDay
+  const maxDay = terms.period === 'week' ? 7 : 28
   if (!Number.isInteger(resetDay) || resetDay < 1 || resetDay > maxDay) {
     throw new StintError(
       'invalid-budget',
-      budget.period === 'week'
+      terms.period === 'week'
         ? 'Reset day must be a weekday.'
         : 'Reset day must be between 1 and 28.',
     )
   }
-  return {
-    budgetMinutes: budget.unit === 'minutes' ? budget.amount : null,
-    budgetCents: budget.unit === 'cents' ? budget.amount : null,
-    budgetPeriod: budget.period,
-    budgetResetDay: resetDay,
+
+  validAmount(terms.feeCents, MAX_CENTS, 'Fee must be a positive amount.')
+  if (!['none', 'hourly'].includes(terms.overage)) {
+    throw new StintError('invalid-budget', 'Unknown overage setting.')
+  }
+  // An hourly project keeps a fee it had (ignored while hourly), so switching back restores it.
+  if (billingType === 'hourly') return { ...terms, resetDay }
+
+  if (terms.feeCents === null) throw new StintError('invalid-budget', 'Enter the fee.')
+  if (terms.capCents !== null) {
+    throw new StintError('invalid-budget', 'A fixed-fee project’s budget is in hours.')
+  }
+  if (terms.period === 'week') {
+    throw new StintError('invalid-budget', 'A fixed fee is one-off or monthly.')
+  }
+  const overage = terms.period === 'month' && terms.capMinutes !== null ? terms.overage : 'none'
+  return { ...terms, resetDay, overage }
+}
+
+function validAmount(value: number | null, max: number, message: string): void {
+  if (value === null) return
+  if (!Number.isInteger(value) || value <= 0 || value > max) {
+    throw new StintError('invalid-budget', message)
   }
 }
 
-/** A money budget needs a rate to measure against; call when a budget is set. */
+/** True when the terms hold nothing: no cap and no fee. */
+export function isEmptyBudget(terms: BudgetTerms): boolean {
+  return terms.capMinutes === null && terms.capCents === null && terms.feeCents === null
+}
+
+/** A money cap needs a rate to measure against; call when a budget is set. */
 export function assertBudgetHasRate(
-  project: BudgetFields & Pick<Project, 'hourlyRateCents'>,
+  terms: BudgetTerms,
+  project: Pick<Project, 'hourlyRateCents'>,
   client: Pick<Client, 'hourlyRateCents' | 'currency'>,
 ): void {
-  if (project.budgetCents !== null && effectiveRate(project, client) === null) {
+  if (terms.capCents !== null && effectiveRate(project, client) === null) {
     throw new StintError(
       'invalid-budget',
       'A money budget needs an hourly rate on the project or client.',
     )
   }
+}
+
+/** The project's budget records in effect order (oldest first), deleted ones skipped. */
+export function projectBudgets(budgets: readonly Budget[], projectId: string): Budget[] {
+  return budgets
+    .filter((b) => b.projectId === projectId && b.deletedAt === null)
+    .sort((a, b) => a.startsAt - b.startsAt || a.createdAt - b.createdAt)
+}
+
+/** The record in effect at `at` (the latest that has started), or null. */
+export function budgetAt(budgets: readonly Budget[], projectId: string, at: number): Budget | null {
+  let found: Budget | null = null
+  for (const b of projectBudgets(budgets, projectId)) {
+    if (b.startsAt <= at) found = b
+  }
+  return found
 }
 
 /** ISO weekday (1 = Monday … 7 = Sunday) → date-fns weekday (0 = Sunday … 6). */
@@ -97,17 +121,17 @@ export function weekStartDayToIso(day: WeekStartDay): number {
 }
 
 /**
- * The time a budget currently covers: null for a fixed (lifetime) budget, the
- * local week starting on the reset weekday, or the month starting on the reset day.
+ * The time a budget covers at `now`: for `total`, from its start on; otherwise
+ * the local week starting on the reset weekday, or the month starting on the reset day.
  */
 export function budgetRange(
-  budget: Pick<Budget, 'period' | 'resetDay'>,
+  budget: Pick<Budget, 'period' | 'resetDay' | 'startsAt'>,
   now: number,
   zone: string,
-): TimeRange | null {
+): TimeRange {
   switch (budget.period) {
     case 'total':
-      return null
+      return { start: budget.startsAt, end: Infinity }
     case 'week':
       return weekRange(now, zone, isoToWeekStartDay(budget.resetDay))
     case 'month': {
@@ -120,46 +144,120 @@ export function budgetRange(
   }
 }
 
+/** True when the terms describe a retainer that charges hourly past its included hours. */
+export function retainerOverage(terms: BudgetTerms): terms is BudgetTerms & { capMinutes: number } {
+  return terms.period === 'month' && terms.capMinutes !== null && terms.overage === 'hourly'
+}
+
+/** True when a fixed-fee project's budget charges overage (an hourly project's never does). */
+export function chargesOverage(
+  project: Pick<Project, 'billingType'>,
+  budget: BudgetTerms,
+): budget is BudgetTerms & { capMinutes: number } {
+  return project.billingType === 'fixed' && retainerOverage(budget)
+}
+
+export interface BudgetCap {
+  unit: 'minutes' | 'cents'
+  amount: number
+}
+
+export interface Overage {
+  /** Actual time past the included hours. */
+  ms: number
+  /** ms × the hourly rate (exact, like Totals); null when there's no rate. */
+  cents: number | null
+}
+
 export interface BudgetUsage {
   budget: Budget
-  /** Period being measured; null for a fixed budget. */
-  range: TimeRange | null
-  /** Used so far, in the budget's unit (minutes or cents); null when a money budget has no rate. */
+  billingType: BillingType
+  /** The stretch being measured: the current period, or since the budget started. */
+  range: TimeRange
+  /** All of the project's time in `range` (a money cap counts only the billable part). */
+  spentMs: number
+  /** The cap that applies to this project, if any. */
+  cap: BudgetCap | null
+  /** Used so far, in the cap's unit; null without a cap, or a money cap with no rate. */
   used: number | null
-  /** used / amount (1 = exactly at the cap, above 1 = over); null when there's no rate. */
+  /** used / cap (1 = exactly at the cap, above 1 = over); null when `used` is. */
   fraction: number | null
+  /** Retainer overage this period; null unless the retainer charges for it. */
+  overage: Overage | null
+  /** Fixed fee only: (fee + overage) per hour of time spent, in cents. null until there's time. */
+  effectiveRateCents: number | null
 }
 
 export interface BudgetUsageInput {
   project: Project
   client: Client
-  /** Any sessions; only this project's billable, non-deleted ones count. */
+  /** Any budget records; this project's current one is used. */
+  budgets: readonly Budget[]
+  /** Any sessions; only this project's non-deleted ones count. */
   sessions: readonly Session[]
   now: number
   zone: string
 }
 
-/** How much of a project's budget is used, or null if the project has no budget. */
+/**
+ * How the project's current budget stands, or null when nothing applies to it:
+ * no budget, or (on an hourly project) one without a cap.
+ */
 export function budgetUsage(input: BudgetUsageInput): BudgetUsage | null {
   const { project, client, now } = input
-  const budget = projectBudget(project)
+  const budget = budgetAt(input.budgets, project.id, now)
   if (!budget) return null
+  const fixed = project.billingType === 'fixed'
+  const cap: BudgetCap | null =
+    budget.capMinutes !== null
+      ? { unit: 'minutes', amount: budget.capMinutes }
+      : budget.capCents !== null && !fixed
+        ? { unit: 'cents', amount: budget.capCents }
+        : null
+  if (!cap && !(fixed && budget.feeCents !== null)) return null
+
   const range = budgetRange(budget, now, input.zone)
   const rate = effectiveRate(project, client)
-  if (budget.unit === 'cents' && rate === null) return { budget, range, used: null, fraction: null }
-
-  let ms = 0
+  // An hours cap measures time spent, billable or not; money only comes from billable time.
+  const billableOnly = cap?.unit === 'cents'
+  let spentMs = 0
   let cents = 0
   for (const s of input.sessions) {
-    if (s.projectId !== project.id || !s.billable || s.deletedAt !== null) continue
-    const duration = clippedDuration(s, range ?? ALL_TIME, now)
-    ms += duration
+    if (s.projectId !== project.id || s.deletedAt !== null) continue
+    if (billableOnly && !s.billable) continue
+    const ms = clippedDuration(s, range, now)
+    spentMs += ms
     // Billed sessions keep the rate they were invoiced at (time billed with no rate adds nothing).
     const sessionRate = isLocked(s) ? s.billedRateCents : rate?.cents
-    if (sessionRate != null) cents += exactAmountCents(duration, sessionRate)
+    if (sessionRate != null) cents += exactAmountCents(ms, sessionRate)
   }
-  const used = budget.unit === 'minutes' ? ms / 60_000 : Math.round(cents)
-  return { budget, range, used, fraction: used / budget.amount }
+
+  let used: number | null = null
+  if (cap?.unit === 'minutes') used = spentMs / 60_000
+  else if (cap?.unit === 'cents' && rate !== null) used = Math.round(cents)
+
+  let overage: Overage | null = null
+  if (chargesOverage(project, budget)) {
+    const ms = Math.max(0, spentMs - budget.capMinutes * 60_000)
+    overage = { ms, cents: rate === null ? null : Math.round(exactAmountCents(ms, rate.cents)) }
+  }
+
+  const effectiveRateCents =
+    fixed && budget.feeCents !== null && spentMs > 0
+      ? Math.round(((budget.feeCents + (overage?.cents ?? 0)) * MS_PER_HOUR) / spentMs)
+      : null
+
+  return {
+    budget,
+    billingType: project.billingType,
+    range,
+    spentMs,
+    cap,
+    used,
+    fraction: used === null || !cap ? null : used / cap.amount,
+    overage,
+    effectiveRateCents,
+  }
 }
 
 /**

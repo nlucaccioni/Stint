@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { clientPatch, currencyChange, newClient, newProject, projectPatch } from '../src/catalog'
-import { ctx, project, session } from './fixtures'
+import { NO_BUDGET } from '../src/budget'
+import {
+  budgetChange,
+  clientPatch,
+  currencyChange,
+  newClient,
+  newProject,
+  projectPatch,
+} from '../src/catalog'
+import { budget, ctx, project, session } from './fixtures'
 
 const now = 1_000
 
@@ -83,13 +91,42 @@ describe('clientPatch', () => {
 describe('projects', () => {
   it('creates a project that inherits the client rate by default', () => {
     expect(newProject(projectInput, ctx(now))).toMatchObject({
-      id: 'new-1',
-      clientId: 'c1',
-      name: 'Website',
-      hourlyRateCents: null,
-      billableByDefault: true,
-      archived: false,
+      project: {
+        id: 'new-1',
+        clientId: 'c1',
+        name: 'Website',
+        hourlyRateCents: null,
+        billableByDefault: true,
+        archived: false,
+        billingType: 'hourly',
+      },
+      budget: null,
     })
+  })
+
+  it('creates a budget record covering all the project’s time', () => {
+    const terms = { ...NO_BUDGET, capMinutes: 600 }
+    expect(newProject({ ...projectInput, budget: terms }, ctx(now)).budget).toEqual({
+      id: 'new-2',
+      projectId: 'new-1',
+      startsAt: 0,
+      ...terms,
+      createdAt: now,
+      updatedAt: now,
+      deviceId: 'dev-A',
+      deletedAt: null,
+    })
+  })
+
+  it('needs a fee for a fixed-fee project', () => {
+    const fixed = { ...projectInput, billingType: 'fixed' as const }
+    expect(code(() => newProject(fixed, ctx(now)))).toBe('invalid-budget')
+    const { project: p, budget: b } = newProject(
+      { ...fixed, budget: { ...NO_BUDGET, feeCents: 100_000 } },
+      ctx(now),
+    )
+    expect(p.billingType).toBe('fixed')
+    expect(b?.feeCents).toBe(100_000)
   })
 
   it('validates an own rate', () => {
@@ -107,17 +144,58 @@ describe('projects', () => {
   })
 })
 
+describe('budgetChange', () => {
+  const current = budget({ capMinutes: 600 })
+
+  it('updates the current record in place', () => {
+    expect(
+      budgetChange('p1', 'hourly', current, { ...NO_BUDGET, capMinutes: 900 }, ctx(now)),
+    ).toEqual({
+      kind: 'update',
+      id: 'bud1',
+      patch: { ...NO_BUDGET, capMinutes: 900, updatedAt: now, deviceId: 'dev-A' },
+    })
+  })
+
+  it('clears the current record when the budget is removed', () => {
+    expect(budgetChange('p1', 'hourly', current, null, ctx(now))).toMatchObject({
+      kind: 'update',
+      patch: NO_BUDGET,
+    })
+  })
+
+  it('adds a record when the project has none, and nothing for no budget', () => {
+    expect(
+      budgetChange('p1', 'hourly', null, { ...NO_BUDGET, capMinutes: 60 }, ctx(now)),
+    ).toMatchObject({ kind: 'insert', budget: { projectId: 'p1', startsAt: 0, capMinutes: 60 } })
+    expect(budgetChange('p1', 'hourly', null, null, ctx(now))).toBeNull()
+  })
+
+  it('needs a fee when a project becomes fixed-fee, even if the budget isn’t edited', () => {
+    expect(code(() => budgetChange('p1', 'fixed', current, undefined, ctx(now)))).toBe(
+      'invalid-budget',
+    )
+    expect(budgetChange('p1', 'fixed', budget({ feeCents: 5000 }), undefined, ctx(now))).toBeNull()
+  })
+})
+
 describe('currencyChange', () => {
   const acme = { name: 'Acme', currency: 'USD' }
   const projects = [
     project({ id: 'p1', hourlyRateCents: 8_550 }),
-    project({ id: 'p2', hourlyRateCents: null, budgetCents: 500_000 }),
+    project({ id: 'p2', hourlyRateCents: null }),
     project({ id: 'p3' }),
   ]
+  const budgets = [
+    budget({ id: 'b2', projectId: 'p2', capCents: 500_000 }),
+    budget({ id: 'b3', projectId: 'p3', feeCents: 3 }),
+    budget({ id: 'other', projectId: 'elsewhere', capCents: 500_000 }),
+  ]
+  const none = { projects: [], budgets: [] }
 
   it('is refused while the client has billed time', () => {
     const billed = [session({ projectId: 'p1', billingBatchId: 'b1', billedRateCents: 8_550 })]
-    expect(code(() => currencyChange(acme, 'EUR', projects, billed, ctx(now)))).toBe(
+    expect(code(() => currencyChange(acme, 'EUR', projects, budgets, billed, ctx(now)))).toBe(
       'has-billed-time',
     )
   })
@@ -127,25 +205,33 @@ describe('currencyChange', () => {
       session({ projectId: 'other', billingBatchId: 'b1' }),
       session({ projectId: 'p1', billingBatchId: 'b2', deletedAt: 1 }),
     ]
-    expect(currencyChange(acme, 'EUR', projects, sessions, ctx(now))).toEqual([])
+    expect(currencyChange(acme, 'EUR', projects, budgets, sessions, ctx(now))).toEqual(none)
   })
 
   it('changes nothing between currencies with the same minor units', () => {
-    expect(currencyChange(acme, 'EUR', projects, [], ctx(now))).toEqual([])
+    expect(currencyChange(acme, 'EUR', projects, budgets, [], ctx(now))).toEqual(none)
   })
 
-  it('keeps project rates and budgets as typed when the minor units differ', () => {
-    expect(currencyChange(acme, 'JPY', projects, [], ctx(now))).toEqual([
-      { id: 'p1', patch: { hourlyRateCents: 86, updatedAt: now, deviceId: 'dev-A' } },
-      { id: 'p2', patch: { budgetCents: 5_000, updatedAt: now, deviceId: 'dev-A' } },
-    ])
+  it('keeps rates, money caps and fees as typed when the minor units differ', () => {
+    const stamp = { updatedAt: now, deviceId: 'dev-A' }
+    expect(currencyChange(acme, 'JPY', projects, budgets, [], ctx(now))).toEqual({
+      projects: [{ id: 'p1', patch: { hourlyRateCents: 86, ...stamp } }],
+      budgets: [
+        { id: 'b2', patch: { capCents: 5_000, ...stamp } },
+        // Amounts stay above zero.
+        { id: 'b3', patch: { feeCents: 1, ...stamp } },
+      ],
+    })
     const yen = { name: 'Acme', currency: 'JPY' }
     expect(
-      currencyChange(yen, 'USD', [project({ id: 'p', hourlyRateCents: 9_000 })], [], ctx(now)),
-    ).toEqual([{ id: 'p', patch: { hourlyRateCents: 900_000, updatedAt: now, deviceId: 'dev-A' } }])
+      currencyChange(yen, 'USD', [project({ id: 'p', hourlyRateCents: 9_000 })], [], [], ctx(now))
+        .projects,
+    ).toEqual([{ id: 'p', patch: { hourlyRateCents: 900_000, ...stamp } }])
   })
 
   it('rejects an unknown currency', () => {
-    expect(code(() => currencyChange(acme, 'XXQ', projects, [], ctx(now)))).toBe('invalid-currency')
+    expect(code(() => currencyChange(acme, 'XXQ', projects, budgets, [], ctx(now)))).toBe(
+      'invalid-currency',
+    )
   })
 })

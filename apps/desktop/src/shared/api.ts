@@ -11,6 +11,7 @@
 import type {
   BatchEdits,
   BillingBatch,
+  Budget,
   Client,
   ClientEdits,
   IdleChoice,
@@ -138,6 +139,8 @@ export interface StintApi {
   /** Move a client to just before `beforeId` in the order (null = to the end). */
   moveClient(id: string, beforeId: string | null): Promise<Client>
   listProjects(): Promise<Project[]>
+  /** Budget records of all live projects (SPEC.md §5 Budget). */
+  listBudgets(): Promise<Budget[]>
   createProject(input: ProjectInput): Promise<Project>
   /**
    * `moveTime`: when Billable changes, also change the project's unbilled time to
@@ -268,6 +271,7 @@ export const apiMethods = [
   'updateClient',
   'moveClient',
   'listProjects',
+  'listBudgets',
   'createProject',
   'updateProject',
   'moveProject',

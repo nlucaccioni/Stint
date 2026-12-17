@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import { sessionsToCsv } from '../src/csv'
-import { at, batch, client, project, session } from './fixtures'
+import { hourlyBilling } from '../src/overage'
+import { at, batch, budget, client, project, session } from './fixtures'
 
 const now = at(2026, 3, 10, 18)
 const base = {
@@ -29,8 +30,8 @@ describe('sessionsToCsv', () => {
       ],
     })
     expect(lines(csv)).toEqual([
-      'Date,Start,End,Duration,Hours,Client,Project,Note,Billable,Status,Batch reference',
-      '2026-03-10,09:00:00,10:30:00,1:30:00,1.50,"Acme, Inc.",Website,Homepage,yes,unbilled,',
+      'Date,Start,End,Duration,Hours,Client,Project,Note,Billable,Status,Batch reference,Overage',
+      '2026-03-10,09:00:00,10:30:00,1:30:00,1.50,"Acme, Inc.",Website,Homepage,yes,unbilled,,',
     ])
     expect(csv.endsWith('\r\n')).toBe(true)
   })
@@ -69,7 +70,7 @@ describe('sessionsToCsv', () => {
       }),
     )[1]
     expect(row).toBe(
-      '2026-03-10,22:00:00,2026-03-11 01:30:00,3:30:00,3.50,"Acme, Inc.",Website,,yes,unbilled,',
+      '2026-03-10,22:00:00,2026-03-11 01:30:00,3:30:00,3.50,"Acme, Inc.",Website,,yes,unbilled,,',
     )
   })
 
@@ -80,14 +81,25 @@ describe('sessionsToCsv', () => {
         sessions: [session({ startedAt: at(2026, 3, 10, 17), endedAt: null })],
       }),
     )[1]
-    expect(row).toBe('2026-03-10,13:00:00,,1:00:00,1.00,"Acme, Inc.",Website,,yes,unbilled,')
+    expect(row).toBe('2026-03-10,13:00:00,,1:00:00,1.00,"Acme, Inc.",Website,,yes,unbilled,,')
   })
 
   it('includes billing status and batch reference', () => {
     const row = lines(
       sessionsToCsv({ ...base, sessions: [session({ billingBatchId: 'b1', billable: false })] }),
     )[1]
-    expect(row!.endsWith(',no,paid,INV-7')).toBe(true)
+    expect(row!.endsWith(',no,paid,INV-7,')).toBe(true)
+  })
+
+  it('marks fixed-fee time and its overage', () => {
+    const projects = [project({ billingType: 'fixed' })]
+    const sessions = [session({ startedAt: at(2026, 3, 10, 13), endedAt: at(2026, 3, 10, 16) })]
+    const budgets = [
+      budget({ feeCents: 1000, period: 'month', capMinutes: 120, overage: 'hourly' }),
+    ]
+    const hourly = hourlyBilling({ projects, budgets, sessions, now, zone: base.zone })
+    const row = lines(sessionsToCsv({ ...base, projects, sessions, hourly }))[1]
+    expect(row!.endsWith(',Website,,,fixed fee,,1:00:00')).toBe(true)
   })
 
   it('quotes commas, quotes, and newlines', () => {

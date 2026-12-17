@@ -141,4 +141,46 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE billing_batches ADD COLUMN time_zone TEXT;
   `,
+
+  // 8 — fixed-fee projects, and budgets as dated records (SPEC.md §5 Budget), so
+  // past periods keep the terms they had. Each project's budget is copied into a
+  // record covering all its time (starts_at 0); the old budget_* columns on
+  // projects are no longer read or written. A record's id is a UUIDv7 built from
+  // the migration time and random bits, like the app's own ids.
+  `
+  ALTER TABLE projects ADD COLUMN billing_type TEXT NOT NULL DEFAULT 'hourly'
+    CHECK (billing_type IN ('hourly', 'fixed'));
+
+  CREATE TABLE budgets (
+    id          TEXT PRIMARY KEY NOT NULL,
+    project_id  TEXT NOT NULL,
+    starts_at   INTEGER NOT NULL,
+    cap_minutes INTEGER CHECK (cap_minutes > 0),
+    cap_cents   INTEGER CHECK (cap_cents > 0),
+    period      TEXT NOT NULL CHECK (period IN ('total', 'week', 'month')),
+    reset_day   INTEGER NOT NULL CHECK (reset_day BETWEEN 1 AND 28),
+    fee_cents   INTEGER CHECK (fee_cents > 0),
+    overage     TEXT NOT NULL DEFAULT 'none' CHECK (overage IN ('none', 'hourly')),
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    device_id   TEXT NOT NULL,
+    deleted_at  INTEGER,
+    CHECK (cap_minutes IS NULL OR cap_cents IS NULL)
+  ) STRICT;
+  CREATE INDEX budgets_project_id ON budgets (project_id, starts_at);
+
+  INSERT INTO budgets (id, project_id, starts_at, cap_minutes, cap_cents, period, reset_day,
+    created_at, updated_at, device_id, deleted_at)
+  SELECT
+    lower(
+      substr(printf('%012x', m.now), 1, 8) || '-' || substr(printf('%012x', m.now), 9, 4) ||
+      '-7' || substr(hex(randomblob(2)), 2, 3) ||
+      '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2, 3) ||
+      '-' || hex(randomblob(6))
+    ),
+    p.id, 0, p.budget_minutes, p.budget_cents, p.budget_period, p.budget_reset_day,
+    m.now, m.now, p.device_id, NULL
+  FROM projects AS p, (SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS now) AS m
+  WHERE p.budget_minutes IS NOT NULL OR p.budget_cents IS NOT NULL;
+  `,
 ]

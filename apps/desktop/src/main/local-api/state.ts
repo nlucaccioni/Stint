@@ -2,6 +2,7 @@
 // Builds the Local API's `state` and `projects` messages from the database.
 // Totals are derived from sessions each time (never stored), using core's math.
 import {
+  fixedFeeProjectIds,
   ALL_TIME_RANGE,
   computeTotals,
   dayRange,
@@ -25,10 +26,16 @@ export function buildState(db: Db, now: number, zone: string): StateMessage {
   const recordedMs = (range: TimeRange) =>
     computeTotals({ sessions: listSessions(db, range), projects, clients, range, now }).ms
 
-  // Unbilled = billable time outside any batch. The running timer isn't in
+  // Unbilled = billable time outside any batch, on hourly projects: fixed-fee
+  // time is invoiced outside Stint (SPEC.md §6). The running timer isn't in
   // listUnbilledSessions (it only returns finished sessions), so add it here.
-  const unbilledSessions = listUnbilledSessions(db)
-  const runningUnbilled = running !== null && running.billable && running.billingBatchId === null
+  const fixed = fixedFeeProjectIds(projects)
+  const unbilledSessions = listUnbilledSessions(db).filter((s) => !fixed.has(s.projectId))
+  const runningUnbilled =
+    running !== null &&
+    running.billable &&
+    running.billingBatchId === null &&
+    !fixed.has(running.projectId)
   if (runningUnbilled) unbilledSessions.push(running)
   const unbilled = computeTotals({
     sessions: unbilledSessions,
@@ -51,7 +58,9 @@ export function buildState(db: Db, now: number, zone: string): StateMessage {
             startedAt: running.startedAt,
             // Lets clients count unbilled time and amounts up between messages.
             billable: runningUnbilled,
-            rate: effectiveRate(runningProject, runningClient),
+            rate: fixed.has(runningProject.id)
+              ? null
+              : effectiveRate(runningProject, runningClient),
           }
         : null,
     favorites: prefs.favorites,

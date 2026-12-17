@@ -297,9 +297,14 @@ A project with `billingType` `fixed` is paid a set fee rather than by the hour, 
 - **Effective rate**: (fee + overage amount) ÷ time spent in the period, for `total` since the budget's `startsAt`. Shown on the budget bar's label ("45% of 20h · $222/hr"), or in its place when there's no cap ("31:00 · $64/hr"), and in Budget History. "—" until time is tracked.
 - **Retainer overage** (`month` budget with an hours cap and `overage` `hourly`):
   - Each period's time fills the cap first, in the order it was worked (sessions sorted by start, clipped to the period). Time past the cap is overage. A session that crosses the cap is split at that point for counting.
-  - Overage time is rounded with the billing rounding setting (increment and direction, applied once to the period's overage total), since it will be invoiced.
-  - Its amount is the rounded time × the effective rate (project rate, else client rate). Without a rate, the overage time shows with "No rate". Overage isn't batched, so it always uses the current rate.
+  - Its amount is the exact overage time × the effective rate (project rate, else client rate); billing rounding only applies on the Billing page. Without a rate, the overage time shows with "No rate". Until it's billed (see Overage in Billing), it uses the current rate.
   - Unused hours don't roll over to the next period.
+- **Overage in Billing** (Part 3; until then, overage is invoiced outside Stint and the Billing rules above that leave it out apply). Retainer overage is usually invoiced on the following month's retainer invoice, so a finished month's overage is billed through Stint like hourly time, so it can be marked billed and paid:
+  - When a retainer's month ends with overage, the Billing page lists it among the client's unbilled time as one line per project and month: "Monthly Retainer · November Overage · 2:05 · $135.42". The current month, still growing, is never offered.
+  - Adding it to a batch puts all of that month's sessions on the project into the batch, so they lock like any billed session; the batch counts only their overage time. Because every session behind the figure is locked, the billed overage can't change afterwards and nothing extra is stored. Sessions keep `billedRateCents` as usual, so the amount keeps the rate it was billed at.
+  - Billing rounding applies to the month's overage total, as for any billed time.
+  - The client's unbilled total, the Unbilled filter, CSV status and the Local API's unbilled time and amounts include finished months' unbilled overage. Unlocking a session or unbilling the batch makes that month's overage unbilled again.
+  - Months whose overage is 0 have nothing to bill and are never listed.
 - Changing a project from hourly to fixed-fee asks for the fee and period. If it has unbilled billable time, the dialog says how much will leave Billing. Sessions aren't changed. Changing back to hourly keeps the Budget records (the fee is ignored while hourly), and the project's time returns to Billing.
 - Local API: a running session on a fixed-fee project is sent with `billable: false` and `rate: null`, and its time isn't in `unbilledSeconds`. No protocol change.
 
@@ -308,7 +313,7 @@ A project with `billingType` `fixed` is paid a set fee rather than by the hour, 
 - Totals for today, this week, custom range, or all time; grouped by client and by project.
 - Totals have the Time tab's client/project and billing filters (remembered between launches), in the heading row beside Export CSV. Both tabs use the small (button-height) dropdowns. Figures, tables, By Day and CSV export all follow them, and Show Time carries the billing filter over.
 - Sessions that cross a range boundary (e.g. midnight, week start) are clipped to the range when totaling. Day/week boundaries use the local time zone.
-- Amounts = hours × effective rate (project rate, else client rate). Fixed-fee time adds no amount except its overage, valued as in Fixed-fee projects. Fees aren't added to Totals.
+- Amounts = hours × effective rate (project rate, else client rate). Fixed-fee time adds no amount except its overage, at its exact time × the effective rate, as everywhere outside the Billing page. Time billed before a project became fixed-fee stays billable at its billed rate. Fees aren't added to Totals.
 - With the Billable filter, Totals shows exactly the time billed by the hour: hourly billable time plus retainer overage, clipped the same way.
 - Amounts in different currencies are never summed together; money totals are grouped by currency.
 - CSV export of sessions for any range (include client, project, start, end, duration, note, billing status, batch reference, and for fixed-fee projects "Fixed Fee" as the billing status and the session's overage duration). Cells beginning with `=`, `+`, `-`, or `@` are escaped so spreadsheet apps don't evaluate them as formulas.
@@ -324,7 +329,7 @@ A project with `billingType` `fixed` is paid a set fee rather than by the hour, 
   - Project rows show name, favorite slot badge, rate, a ⋯ menu, time, and a start/stop button. A "Non-billable" pill appears only on non-billable projects; fixed-fee projects show a "Fixed Fee" or "Retainer" pill instead, and their fee ("$2,000" or "$2,000/mo") in place of the rate. Projects with a budget show the budget bar.
   - The ⋯ menus hold Edit, Archive/Unarchive, and Delete. Project menus also hold Restart Budget (`total` budgets) and Budget History (when there's a past or current budget).
   - Time on a project row is its unbilled billable time (all time, including a running session), so it resets when the client is billed. A non-billable project's row shows its non-billable time instead (which is never billed). A fixed-fee project's row shows its time in the current budget period (this month for a retainer, since the budget started for a one-off). The client total is the sum of its hourly projects' unbilled billable time, whichever kind of project it's on; fixed-fee time isn't included.
-  - The project form has Billing: Hourly / Fixed Fee. Hourly shows today's fields (rate, Billable by default, budget). Fixed Fee shows Fee, Period (One-Off / Monthly), Included Hours (optional), Overage (None / Bill Hourly; Monthly with Included Hours only) and Hourly Rate (used for overage).
+  - The project form has Billing: Hourly / Fixed Fee. Hourly shows today's fields (rate, Billable by default, budget). Fixed Fee shows Fee, Period (One-Off / Monthly), Included Hours (optional), Overage (None / Bill Hourly; Monthly with Included Hours only) and Hourly Rate (shown only when Overage is Bill Hourly, since nothing else on a fixed-fee project uses it).
   - When a project has both kinds of time, the other kind shows in small type under its time, as hours:minutes with a dollar icon (crossed out for non-billable): "+$0:45". The client total does the same with its projects' non-billable time, and shows hours:minutes rather than seconds. Hovering a time explains what it counts.
   - While one of a client's projects is running, its card has a soft glow in the client's color.
   - Search opens the quick switcher. "Show archived" toggles archived clients and projects.
@@ -433,9 +438,10 @@ The C# plugin should stay small. Include clear comments, since the owner is new 
 3. **Billing batches** — create, lock, unlock, mark paid, billing views, `billedRateCents`.
 4. **Local API + MX Keypad plugin** — WebSocket server, `docs/protocol.md`, C# plugin with the actions above.
    - **Backups** (added after Phase 4): automatic backups before migrations, Back Up… and Restore… (§6 Backups). Ships before the next schema change.
-   - **Fixed-fee projects and budget history** (added after Phase 4, before sync), in two parts:
-     - Part 1: Budget records and the migration, `billingType`, fixed-fee projects (fee, period, hidden Billable toggle, row time, pill), hours caps counting all time, effective rate, retainer overage, the Billable / Fixed Fee filters, Totals and CSV.
+   - **Fixed-fee projects and budget history** (added after Phase 4, before sync), in three parts:
+     - Part 1: Budget records and the migration, `billingType`, fixed-fee projects (fee, period, hidden Billable toggle, row time, pill), hours caps counting all time, effective rate, retainer overage, the Billable / Fixed Fee filters, Totals and CSV. Until Part 2, editing a budget changes its current record in place (no new history entry).
      - Part 2: budget history rules (edits from the current period, reset-day changes, removing a budget), Restart Budget, Budget History dialog and its summary line.
+     - Part 3: Overage in Billing (finished months' retainer overage as a billable line, batched with that month's sessions).
 5. **Accounts + sync.**
 6. **PWA web app.**
 

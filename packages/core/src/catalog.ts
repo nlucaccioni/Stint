@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Creating and editing clients and projects. Each function validates, then returns
 // a complete record (new) or the fields to change (edit), stamped with sync fields.
-import { budgetFields, type Budget } from './budget'
+import { isEmptyBudget, validBudgetTerms } from './budget'
 import { newId as defaultNewId } from './ids'
 import { keyBetween } from './order'
 import type { ChangeContext } from './changes'
 import { StintError } from './errors'
 import { isLocked } from './billing'
 import { currencyDigits, isSupportedCurrency } from './money'
-import type { Client, Project, Session } from './types'
+import type { BillingType, Budget, BudgetTerms, Client, Project, Session } from './types'
 
 export interface ClientInput {
   name: string
@@ -25,8 +25,10 @@ export interface ProjectInput {
   /** null = use the client's rate. */
   hourlyRateCents: number | null
   billableByDefault: boolean
-  /** null or omitted = no budget. */
-  budget?: Budget | null
+  /** Omitted = hourly. */
+  billingType?: BillingType
+  /** null or omitted = no budget. Required (with a fee) for a fixed-fee project. */
+  budget?: BudgetTerms | null
 }
 
 export type ProjectEdits = Partial<Omit<ProjectInput, 'clientId'> & { archived: boolean }>
@@ -52,7 +54,7 @@ export function newClient(
 }
 
 export function clientPatch(edits: ClientEdits, ctx: ChangeContext): Partial<Client> {
-  const patch: Partial<Client> = { updatedAt: ctx.now, deviceId: ctx.deviceId }
+  const patch: Partial<Client> = stamp(ctx)
   if (edits.name !== undefined) patch.name = validName(edits.name)
   if (edits.color !== undefined) patch.color = validColor(edits.color)
   if (edits.hourlyRateCents !== undefined) patch.hourlyRateCents = validRate(edits.hourlyRateCents)
@@ -61,13 +63,17 @@ export function clientPatch(edits: ClientEdits, ctx: ChangeContext): Partial<Cli
   return patch
 }
 
-/** `sortKey` places it among the client's projects; the API passes one after the last. */
+/**
+ * A new project, and its budget record if it has one. `sortKey` places it among
+ * the client's projects; the API passes one after the last.
+ */
 export function newProject(
   input: ProjectInput,
   ctx: ChangeContext,
   sortKey = keyBetween(null, null),
-): Project {
-  return {
+): { project: Project; budget: Budget | null } {
+  const billingType = validBillingType(input.billingType ?? 'hourly')
+  const project: Project = {
     ...syncFields(ctx),
     clientId: input.clientId,
     name: validName(input.name),
@@ -75,36 +81,95 @@ export function newProject(
     hourlyRateCents: validRate(input.hourlyRateCents),
     billableByDefault: input.billableByDefault,
     archived: false,
-    ...budgetFields(input.budget ?? null),
+    billingType,
+  }
+  const terms = validBudgetTerms(input.budget ?? null, billingType)
+  return {
+    project,
+    budget: isEmptyBudget(terms) ? null : newBudget(project.id, 0, terms, ctx),
   }
 }
 
 export function projectPatch(edits: ProjectEdits, ctx: ChangeContext): Partial<Project> {
-  const patch: Partial<Project> = { updatedAt: ctx.now, deviceId: ctx.deviceId }
+  const patch: Partial<Project> = stamp(ctx)
   if (edits.name !== undefined) patch.name = validName(edits.name)
   if (edits.hourlyRateCents !== undefined) patch.hourlyRateCents = validRate(edits.hourlyRateCents)
   if (edits.billableByDefault !== undefined) patch.billableByDefault = edits.billableByDefault
   if (edits.archived !== undefined) patch.archived = edits.archived
-  if (edits.budget !== undefined) Object.assign(patch, budgetFields(edits.budget))
+  if (edits.billingType !== undefined) patch.billingType = validBillingType(edits.billingType)
   return patch
+}
+
+export type BudgetChange =
+  { kind: 'insert'; budget: Budget } | { kind: 'update'; id: string; patch: Partial<Budget> }
+
+/**
+ * Saving a project's budget terms (`undefined` = unchanged). The current record
+ * is updated in place; a project without one gets a record covering all its
+ * time. A fixed-fee project must end up with a fee. Returns null when nothing
+ * needs saving.
+ */
+export function budgetChange(
+  projectId: string,
+  billingType: BillingType,
+  current: Budget | null,
+  terms: BudgetTerms | null | undefined,
+  ctx: ChangeContext,
+): BudgetChange | null {
+  if (terms === undefined) {
+    // Still check a fixed-fee project has its fee (e.g. when only the billing type changed).
+    validBudgetTerms(current, billingType)
+    return null
+  }
+  const valid = validBudgetTerms(terms, billingType)
+  if (current) {
+    return { kind: 'update', id: current.id, patch: { ...valid, ...stamp(ctx) } }
+  }
+  if (isEmptyBudget(valid)) return null
+  return { kind: 'insert', budget: newBudget(projectId, 0, valid, ctx) }
+}
+
+function newBudget(
+  projectId: string,
+  startsAt: number,
+  terms: BudgetTerms,
+  ctx: ChangeContext,
+): Budget {
+  return { ...syncFields(ctx), projectId, startsAt, ...terms }
+}
+
+function validBillingType(type: BillingType): BillingType {
+  if (type !== 'hourly' && type !== 'fixed') {
+    throw new StintError('invalid-budget', 'Unknown billing type.')
+  }
+  return type
+}
+
+function stamp(ctx: ChangeContext) {
+  return { updatedAt: ctx.now, deviceId: ctx.deviceId }
 }
 
 /**
  * Changing a client's currency. Billed time blocks it: batches and billed rates
  * don't record a currency of their own, so past invoices would change with it.
- * Otherwise its projects' rates and money budgets keep the amounts as typed
+ * Otherwise its projects' rates, money caps and fees keep the amounts as typed
  * ("85.50" stays 85.50), converted to the new currency's minor units where they
- * differ (USD has cents, JPY doesn't). Returns the project patches to save.
+ * differ (USD has cents, JPY doesn't). Returns the patches to save.
  */
 export function currencyChange(
   client: Pick<Client, 'name' | 'currency'>,
   currency: string,
   projects: readonly Project[],
+  budgets: readonly Budget[],
   sessions: readonly Session[],
   ctx: ChangeContext,
-): { id: string; patch: Partial<Project> }[] {
+): {
+  projects: { id: string; patch: Partial<Project> }[]
+  budgets: { id: string; patch: Partial<Budget> }[]
+} {
   const to = validCurrency(currency)
-  if (to === client.currency) return []
+  const none = { projects: [], budgets: [] }
+  if (to === client.currency) return none
   const own = new Set(projects.map((p) => p.id))
   if (sessions.some((s) => own.has(s.projectId) && s.deletedAt === null && isLocked(s))) {
     throw new StintError(
@@ -114,23 +179,27 @@ export function currencyChange(
     )
   }
   const scale = 10 ** (currencyDigits(to) - currencyDigits(client.currency))
-  if (scale === 1) return []
-  return projects
-    .filter((p) => p.hourlyRateCents !== null || p.budgetCents !== null)
-    .map((p) => ({
-      id: p.id,
-      patch: {
-        ...(p.hourlyRateCents !== null
-          ? { hourlyRateCents: Math.round(p.hourlyRateCents * scale) }
-          : {}),
-        // A budget must stay above zero.
-        ...(p.budgetCents !== null
-          ? { budgetCents: Math.max(1, Math.round(p.budgetCents * scale)) }
-          : {}),
-        updatedAt: ctx.now,
-        deviceId: ctx.deviceId,
-      },
-    }))
+  if (scale === 1) return none
+  // Amounts that must stay above zero.
+  const positive = (cents: number) => Math.max(1, Math.round(cents * scale))
+  return {
+    projects: projects
+      .filter((p) => p.hourlyRateCents !== null)
+      .map((p) => ({
+        id: p.id,
+        patch: { hourlyRateCents: Math.round(p.hourlyRateCents! * scale), ...stamp(ctx) },
+      })),
+    budgets: budgets
+      .filter((b) => own.has(b.projectId) && (b.capCents !== null || b.feeCents !== null))
+      .map((b) => ({
+        id: b.id,
+        patch: {
+          ...(b.capCents !== null ? { capCents: positive(b.capCents) } : {}),
+          ...(b.feeCents !== null ? { feeCents: positive(b.feeCents) } : {}),
+          ...stamp(ctx),
+        },
+      })),
+  }
 }
 
 function syncFields(ctx: ChangeContext) {

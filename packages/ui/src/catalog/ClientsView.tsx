@@ -4,12 +4,15 @@
 // desktop and (later) web can both use it.
 import { useState, type CSSProperties } from 'react'
 import {
+  budgetAt,
   favoriteSlot,
+  formatHoursMinutes,
   formatMoney,
   projectSessionsToConvert,
   projectSummaries,
   sessionDuration,
   toHoursInput,
+  type Budget,
   type BudgetUsage,
   type Client,
   type ClientEdits,
@@ -61,6 +64,8 @@ export interface ClientsViewProps {
   projects: readonly Project[]
   /** Every non-deleted session: totals, budgets and delete checks come from these. */
   sessions: readonly Session[]
+  /** Every budget record (current and past). */
+  budgets: readonly Budget[]
   defaultCurrency: string
   /** Project whose timer is running, if any. */
   runningProjectId: string | null
@@ -68,7 +73,6 @@ export interface ClientsViewProps {
   favorites: readonly (string | null)[]
   /** For rolling budgets. */
   zone: string
-  /** Default reset weekday for new weekly budgets. */
   /** Clients whose cards are collapsed (remembered by the app). */
   collapsedClientIds: ReadonlySet<string>
   onToggleCollapsed: (clientId: string) => void
@@ -108,6 +112,7 @@ export function ClientsView(props: ClientsViewProps) {
     sessions: props.sessions,
     projects,
     clients,
+    budgets: props.budgets,
     now,
     zone: props.zone,
   })
@@ -246,6 +251,7 @@ export function ClientsView(props: ClientsViewProps) {
         <ProjectForm
           client={editing.client}
           project={editing.project}
+          budget={editing.project && budgetAt(props.budgets, editing.project.id, Date.now())}
           timeToConvert={(billable) => {
             if (!editing.project) return 0
             const now = Date.now()
@@ -408,6 +414,8 @@ function ProjectRow(props: {
   // Archived projects can't be started (but a running one can be stopped).
   const startable = !(project.archived || client.archived) || running
   const toggleLabel = `${running ? 'Stop' : 'Start'} timer for ${project.name}`
+  const fixed = project.billingType === 'fixed'
+  const fee = fixed ? summary?.budget?.budget : undefined
   return (
     <li
       className={styles.projectBar}
@@ -429,14 +437,27 @@ function ProjectRow(props: {
               {props.slot}
             </span>
           )}
-          {!project.billableByDefault && <Tag>Non-Billable</Tag>}
+          {fixed ? (
+            <Tag>{fee?.period === 'month' ? 'Retainer' : 'Fixed Fee'}</Tag>
+          ) : (
+            !project.billableByDefault && <Tag>Non-Billable</Tag>
+          )}
         </div>
         {summary?.budget && <BudgetBar usage={summary.budget} currency={client.currency} />}
       </div>
       <div className={styles.stats}>
-        {project.hourlyRateCents !== null && (
-          <span className={styles.rate}>{rateLabel(project.hourlyRateCents, client.currency)}</span>
-        )}
+        {fixed
+          ? fee?.feeCents != null && (
+              <span className={styles.rate}>
+                {formatMoney(fee.feeCents, client.currency)}
+                {fee.period === 'month' && '/mo'}
+              </span>
+            )
+          : project.hourlyRateCents !== null && (
+              <span className={styles.rate}>
+                {rateLabel(project.hourlyRateCents, client.currency)}
+              </span>
+            )}
         <Menu
           label={`Actions for ${project.name}`}
           items={[
@@ -451,7 +472,14 @@ function ProjectRow(props: {
         {/* Unbilled billable time; a non-billable project shows its non-billable
             time instead (never billed, so not part of the client total). The
             other kind, if any, goes under it. */}
-        {project.billableByDefault ? (
+        {fixed ? (
+          <TimeStack
+            ms={summary?.periodMs ?? 0}
+            otherMs={0}
+            otherBillable={false}
+            label={fee?.period === 'month' ? 'Time this month' : 'Time since the fixed fee started'}
+          />
+        ) : project.billableByDefault ? (
           <TimeStack
             ms={summary?.unbilledMs ?? 0}
             otherMs={summary?.nonBillableMs ?? 0}
@@ -487,37 +515,59 @@ function ProjectRow(props: {
 }
 
 function BudgetBar({ usage, currency }: { usage: BudgetUsage; currency: string }) {
-  const { budget, fraction } = usage
-  const amount =
-    budget.unit === 'minutes'
-      ? `${toHoursInput(budget.amount)}hr`
-      : formatMoney(budget.amount, currency)
-  const kind =
-    budget.period === 'week'
-      ? 'weekly budget'
-      : budget.period === 'month'
-        ? 'monthly budget'
-        : 'budget'
+  const { budget, cap, fraction, overage } = usage
+  const fixed = usage.billingType === 'fixed'
+  const parts: string[] = []
+  if (cap) {
+    const amount =
+      cap.unit === 'minutes' ? `${toHoursInput(cap.amount)}hr` : formatMoney(cap.amount, currency)
+    // An hourly project's budget says what it is; a fixed fee's pill already does.
+    const kind = fixed
+      ? ''
+      : budget.period === 'week'
+        ? ' weekly budget'
+        : budget.period === 'month'
+          ? ' monthly budget'
+          : ' budget'
+    parts.push(
+      fraction === null
+        ? `No rate for the ${amount}${kind}`
+        : `${Math.round(fraction * 100)}% of ${amount}${kind}`,
+    )
+  } else {
+    // A fixed fee without included hours: just the time so far.
+    parts.push(formatHoursMinutes(usage.spentMs))
+  }
+  if (overage && overage.ms > 0) {
+    parts.push(`${formatHoursMinutes(overage.ms)} over`)
+    parts.push(overage.cents === null ? 'No rate' : formatMoney(overage.cents, currency))
+  }
+  if (fixed) {
+    parts.push(
+      usage.effectiveRateCents === null
+        ? '—/hr'
+        : `${formatMoney(usage.effectiveRateCents, currency)}/hr`,
+    )
+  }
+  const label = parts.join(' · ')
   const over = fraction !== null && fraction >= 1
-  const label =
-    fraction === null
-      ? `No rate for the ${amount} ${kind}`
-      : `${Math.round(fraction * 100)}% of ${amount} ${kind}`
   return (
     <div className={styles.budget} data-over={over || undefined}>
-      <div
-        className={styles.budgetTrack}
-        role="meter"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
-      >
+      {cap && (
         <div
-          className={styles.budgetFill}
-          style={{ width: `${Math.min(1, fraction ?? 0) * 100}%` }}
-        />
-      </div>
+          className={styles.budgetTrack}
+          role="meter"
+          aria-label={label}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
+        >
+          <div
+            className={styles.budgetFill}
+            style={{ width: `${Math.min(1, fraction ?? 0) * 100}%` }}
+          />
+        </div>
+      )}
       <span className={styles.budgetLabel}>{label}</span>
     </div>
   )

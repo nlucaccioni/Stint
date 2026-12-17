@@ -186,7 +186,7 @@ describe('after billing', () => {
     api.updateBatch(batch.id, { paidAt: NOW })
     await api.exportCsv({ start: 0, end: NOW }, 'UTC')
     const rows = saved!.trim().split('\r\n').slice(1)
-    expect(rows.map((r) => r.split(',').slice(-2).join(','))).toEqual([
+    expect(rows.map((r) => r.split(',').slice(-3, -1).join(','))).toEqual([
       'paid,INV-1',
       'unbilled,',
       'unbilled,',

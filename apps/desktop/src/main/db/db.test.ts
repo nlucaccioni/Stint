@@ -7,6 +7,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { start, toggle, type Project, type Session } from '@stint/core'
 import { HOUR, T0, acme, session, site } from './test-fixtures'
 import { migrations } from './migrations'
+import { listBudgets } from './budgets'
 import { openDatabase, schemaVersion, transaction, type Db } from './connection'
 import { getClient, insertClient, listClients, updateClient } from './clients'
 import { insertProject, listProjects } from './projects'
@@ -54,6 +55,67 @@ describe('migrations', () => {
     expect(upgraded.prepare('SELECT rounding_scope FROM billing_batches').get()).toEqual({
       rounding_scope: 'session',
     })
+    upgraded.close()
+  })
+})
+
+describe('migration 8: budgets as records', () => {
+  /** A database at version 7 with three projects: an hours budget, a money budget, none. */
+  function upgradeFrom7() {
+    const path = tempDbPath()
+    const old = new DatabaseSync(path)
+    for (const sql of migrations.slice(0, 7)) old.exec(sql)
+    old.exec(`
+      PRAGMA user_version = 7;
+      INSERT INTO projects (id, client_id, name, color, created_at, updated_at, device_id,
+        budget_minutes, budget_cents, budget_period, budget_reset_day)
+      VALUES
+        ('hours', 'c1', 'Retainer', '', 0, 0, 'dev-a', 1200, NULL, 'month', 15),
+        ('money', 'c1', 'Site', '', 0, 0, 'dev-b', NULL, 500000, 'week', 7),
+        ('none', 'c1', 'Other', '', 0, 0, 'dev-a', NULL, NULL, 'total', 1);
+    `)
+    old.close()
+    return openDatabase(path)
+  }
+
+  it('copies each project’s budget into a record covering all its time', () => {
+    const upgraded = upgradeFrom7()
+    const before = Date.now()
+    // Both records are made in the same millisecond, so sort them by project.
+    const budgets = listBudgets(upgraded).sort((a, b) => a.projectId.localeCompare(b.projectId))
+    expect(budgets).toEqual([
+      expect.objectContaining({
+        projectId: 'hours',
+        startsAt: 0,
+        capMinutes: 1200,
+        capCents: null,
+        period: 'month',
+        resetDay: 15,
+        feeCents: null,
+        overage: 'none',
+        deviceId: 'dev-a',
+        deletedAt: null,
+      }),
+      expect.objectContaining({
+        projectId: 'money',
+        capCents: 500_000,
+        period: 'week',
+        resetDay: 7,
+      }),
+    ])
+    for (const b of budgets) {
+      expect(b.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      expect(b.createdAt).toBeLessThanOrEqual(before)
+      expect(b.createdAt).toBeGreaterThan(before - 60_000)
+    }
+    const ids = budgets.map((b) => b.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    upgraded.close()
+  })
+
+  it('makes every existing project hourly', () => {
+    const upgraded = upgradeFrom7()
+    expect(listProjects(upgraded).map((p) => p.billingType)).toEqual(['hourly', 'hourly', 'hourly'])
     upgraded.close()
   })
 })

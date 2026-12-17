@@ -4,16 +4,21 @@
 // edit it, or tick several to change them together.
 import { useMemo, useState, type CSSProperties } from 'react'
 import {
+  ALL_HOURLY,
+  ALL_TIME_RANGE,
   billingStatus,
   dayRange,
   filterSessions,
   formatClock,
   groupByDay,
+  hourlyDuration,
+  isFixedFee,
   isLocked,
   sessionDuration,
   toLocalParts,
   type BillingBatch,
   type Client,
+  type HourlyBilling,
   type Period,
   type Project,
   type Session,
@@ -53,6 +58,8 @@ export interface SessionLogProps {
   clients: readonly Client[]
   /** For showing which sessions are billed or paid. */
   batches: readonly BillingBatch[]
+  /** Which time is billed by the hour (fixed-fee projects bill only retainer overage). */
+  hourly?: HourlyBilling
   zone: string
   onAdd: () => void
   onEdit: (session: Session) => void
@@ -62,18 +69,22 @@ export interface SessionLogProps {
 }
 
 export function SessionLog(props: SessionLogProps) {
-  const { selection, filter, zone } = props
+  const { selection, filter, zone, hourly = ALL_HOURLY } = props
   const projects = useMemo(() => new Map(props.projects.map((p) => [p.id, p])), [props.projects])
   const clients = useMemo(() => new Map(props.clients.map((c) => [c.id, c])), [props.clients])
   const batches = useMemo(() => new Map(props.batches.map((b) => [b.id, b])), [props.batches])
 
   const shown = useMemo(
-    () => filterSessions(props.sessions, filter, props.projects, batches),
-    [props.sessions, filter, props.projects, batches],
+    () => filterSessions(props.sessions, filter, props.projects, batches, hourly),
+    [props.sessions, filter, props.projects, batches, hourly],
   )
   const now = useNow(shown.some((s) => s.endedAt === null))
   const days = useMemo(() => groupByDay(shown, zone, now), [shown, zone, now])
-  const total = days.reduce((sum, d) => sum + d.ms, 0)
+  // Under Billable, a retainer session counts only its overage.
+  const total =
+    filter.billing === 'billable'
+      ? shown.reduce((sum, s) => sum + hourlyDuration(s, hourly, ALL_TIME_RANGE, now), 0)
+      : days.reduce((sum, d) => sum + d.ms, 0)
 
   // Ticked sessions. Only the ones still shown (and not billed) count, so changing
   // the range or filters never acts on something out of view.
@@ -111,6 +122,8 @@ export function SessionLog(props: SessionLogProps) {
     }
   }
   const ids = () => selected.map((s) => s.id)
+  const flaggable = selected.filter((s) => !isFixedFee(s, hourly))
+  const flaggableIds = () => flaggable.map((s) => s.id)
 
   const today = toLocalParts(now, zone).date
   const period = selection.kind === 'period' ? selection : null
@@ -252,18 +265,21 @@ export function SessionLog(props: SessionLogProps) {
           <div className={styles.bulk} role="group" aria-label="Selected Sessions">
             <span className={styles.selectedCount}>{selected.length} Selected</span>
             {/* Each is off when it wouldn't change anything: all the ticked
-                time is already billable (or already non-billable). */}
+                time is already billable (or already non-billable). Fixed-fee
+                sessions are left alone: their Billable flag is hidden. */}
             <Button
               size="sm"
-              disabled={busy || selected.every((s) => s.billable)}
-              onClick={() => void act(() => props.onUpdateMany(ids(), { billable: true }))}
+              disabled={busy || flaggable.every((s) => s.billable)}
+              onClick={() => void act(() => props.onUpdateMany(flaggableIds(), { billable: true }))}
             >
               Make Billable
             </Button>
             <Button
               size="sm"
-              disabled={busy || selected.every((s) => !s.billable)}
-              onClick={() => void act(() => props.onUpdateMany(ids(), { billable: false }))}
+              disabled={busy || flaggable.every((s) => !s.billable)}
+              onClick={() =>
+                void act(() => props.onUpdateMany(flaggableIds(), { billable: false }))
+              }
             >
               Make Non-Billable
             </Button>
@@ -301,6 +317,9 @@ export function SessionLog(props: SessionLogProps) {
               const project = projects.get(s.projectId)
               const client = project && clients.get(project.clientId)
               const locked = isLocked(s)
+              const fixed = isFixedFee(s, hourly)
+              const ms = sessionDuration(s, now)
+              const overageMs = fixed ? hourlyDuration(s, hourly, ALL_TIME_RANGE, now) : 0
               return (
                 <li
                   key={s.id}
@@ -339,7 +358,18 @@ export function SessionLog(props: SessionLogProps) {
                       </span>
                       {s.note && <span className={styles.note}>{s.note}</span>}
                     </span>
-                    {!s.billable && <span className={styles.tag}>Non-Billable</span>}
+                    {/* A fixed-fee session's Billable flag is ignored, so it gets no tag. */}
+                    {!fixed && !s.billable && <span className={styles.tag}>Non-Billable</span>}
+                    {/* All overage reads just "Overage"; under a second's difference is
+                        the two clocks ticking apart while a timer runs. */}
+                    {overageMs > 0 && (
+                      <span
+                        className={styles.tag}
+                        title="Time past the retainer's included hours, billed hourly"
+                      >
+                        Overage{ms - overageMs >= 1000 && ` ${formatClock(overageMs)}`}
+                      </span>
+                    )}
                     {locked && (
                       <span className={styles.tag} title="Billed sessions are locked">
                         <Lock size={8} aria-hidden />{' '}
@@ -350,7 +380,7 @@ export function SessionLog(props: SessionLogProps) {
                       {toLocalParts(s.startedAt, zone).time}–
                       {s.endedAt === null ? 'now' : toLocalParts(s.endedAt, zone).time}
                     </span>
-                    <span className={styles.duration}>{formatClock(sessionDuration(s, now))}</span>
+                    <span className={styles.duration}>{formatClock(ms)}</span>
                   </button>
                 </li>
               )

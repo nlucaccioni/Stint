@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { BillingBatch, Client, Project, Session } from '@stint/core'
+import type { BillingBatch, Budget, Client, Project, Session } from '@stint/core'
 import { defineTable } from './table'
 
 const syncColumns = {
@@ -35,12 +35,26 @@ export const projectsTable = defineTable<Project>({
     hourlyRateCents: 'hourly_rate_cents',
     billableByDefault: 'billable_by_default',
     archived: 'archived',
-    budgetMinutes: 'budget_minutes',
-    budgetCents: 'budget_cents',
-    budgetPeriod: 'budget_period',
-    budgetResetDay: 'budget_reset_day',
+    // The budget_* columns from migration 4 moved to budgets in migration 8.
+    billingType: 'billing_type',
   },
   booleans: ['billableByDefault', 'archived'],
+})
+
+export const budgetsTable = defineTable<Budget>({
+  name: 'budgets',
+  columns: {
+    ...syncColumns,
+    projectId: 'project_id',
+    startsAt: 'starts_at',
+    capMinutes: 'cap_minutes',
+    capCents: 'cap_cents',
+    period: 'period',
+    resetDay: 'reset_day',
+    feeCents: 'fee_cents',
+    overage: 'overage',
+  },
+  booleans: [],
 })
 
 export const sessionsTable = defineTable<Session>({

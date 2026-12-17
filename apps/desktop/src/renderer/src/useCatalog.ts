@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useCallback, useEffect, useState } from 'react'
 import type {
+  Budget,
   Client,
   ClientEdits,
   ClientInput,
@@ -13,6 +14,8 @@ import { api } from './api'
 interface CatalogState {
   clients: Client[]
   projects: Project[]
+  /** Every budget record, current and past. */
+  budgets: Budget[]
   loaded: boolean
   loadError: string | null
 }
@@ -20,16 +23,22 @@ interface CatalogState {
 const initial: CatalogState = {
   clients: [],
   projects: [],
+  budgets: [],
   loaded: false,
   loadError: null,
 }
 
 async function fetchCatalog(): Promise<CatalogState> {
   try {
-    const [clients, projects] = await Promise.all([api.listClients(), api.listProjects()])
+    const [clients, projects, budgets] = await Promise.all([
+      api.listClients(),
+      api.listProjects(),
+      api.listBudgets(),
+    ])
     return {
       clients,
       projects,
+      budgets,
       loaded: true,
       loadError: null,
     }
@@ -38,7 +47,7 @@ async function fetchCatalog(): Promise<CatalogState> {
   }
 }
 
-/** Clients and projects from the main process, reloaded after every change. */
+/** Clients, projects and budgets from the main process, reloaded after every change. */
 export function useCatalog() {
   const [state, setState] = useState<CatalogState>(initial)
 

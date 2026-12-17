@@ -294,11 +294,14 @@ function EditableSession(props: SessionDialogProps) {
         <Field label="Note">
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
         </Field>
-        <Checkbox
-          label="Billable"
-          checked={billable}
-          onChange={(e) => setBillable(e.target.checked)}
-        />
+        {/* A fixed-fee project's sessions carry no money, so Billable is hidden (and kept). */}
+        {projects.find((p) => p.id === projectId)?.billingType !== 'fixed' && (
+          <Checkbox
+            label="Billable"
+            checked={billable}
+            onChange={(e) => setBillable(e.target.checked)}
+          />
+        )}
 
         {overlaps.length > 0 && (
           <div className={styles.warning} role="status">

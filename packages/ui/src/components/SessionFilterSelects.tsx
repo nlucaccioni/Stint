@@ -16,6 +16,7 @@ const BILLING_LABELS: Record<BillingFilter, string> = {
   all: 'All Billing',
   billable: 'Billable',
   nonBillable: 'Non-Billable',
+  fixedFee: 'Fixed Fee',
   unbilled: 'Unbilled',
   billed: 'Billed',
   paid: 'Paid',

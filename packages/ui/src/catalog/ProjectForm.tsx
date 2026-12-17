@@ -5,14 +5,17 @@ import { useContext, useState, type FormEvent } from 'react'
 import {
   formatClock,
   formatMoney,
+  NO_BUDGET,
   parseHours,
   parseMoney,
-  projectBudget,
   toHoursInput,
   toMoneyInput,
   weekStartDayToIso,
+  type BillingType,
   type Budget,
   type BudgetPeriod,
+  type BudgetTerms,
+  type OverageMode,
   type Client,
   type Project,
   type ProjectEdits,
@@ -27,7 +30,22 @@ import { useSubmit } from './useSubmit'
 
 export type ProjectValues = Required<Omit<ProjectEdits, 'archived'>>
 
-type BudgetUnit = Budget['unit'] | 'none'
+type BudgetUnit = 'minutes' | 'cents' | 'none'
+
+const BILLING: { value: BillingType; label: string }[] = [
+  { value: 'hourly', label: 'Hourly' },
+  { value: 'fixed', label: 'Fixed Fee' },
+]
+
+const FEE_PERIODS: { value: 'total' | 'month'; label: string }[] = [
+  { value: 'total', label: 'One-Off' },
+  { value: 'month', label: 'Monthly' },
+]
+
+const OVERAGE: { value: OverageMode; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'hourly', label: 'Bill Hourly' },
+]
 
 const PERIODS: { value: BudgetPeriod; label: string }[] = [
   { value: 'total', label: 'Never' },
@@ -49,7 +67,8 @@ export interface ProjectFormProps {
   client: Client
   /** Omit to create a new project. */
   project?: Project
-  /** Default reset weekday for a new weekly budget. */
+  /** The project's current budget record, if it has one. */
+  budget?: Budget | null
   /**
    * How much of the project's unbilled time would change to `billable` (ms). When
    * Billable is flipped and there's some, the user is asked whether to move it.
@@ -63,6 +82,7 @@ export interface ProjectFormProps {
 export function ProjectForm({
   client,
   project,
+  budget: initial = null,
   timeToConvert,
   onSubmit,
   onClose,
@@ -74,14 +94,19 @@ export function ProjectForm({
   )
   const [billable, setBillable] = useState(project?.billableByDefault ?? true)
 
-  const initial = project ? projectBudget(project) : null
-  const [unit, setUnit] = useState<BudgetUnit>(initial?.unit ?? 'none')
+  const [billingType, setBillingType] = useState<BillingType>(project?.billingType ?? 'hourly')
+
+  // Hourly budget. One record holds either kind's terms, so a fixed project's
+  // included hours show here as an hours cap if it's switched to hourly.
+  const [unit, setUnit] = useState<BudgetUnit>(
+    initial?.capMinutes != null ? 'minutes' : initial?.capCents != null ? 'cents' : 'none',
+  )
   const [amount, setAmount] = useState(
-    !initial
-      ? ''
-      : initial.unit === 'minutes'
-        ? toHoursInput(initial.amount)
-        : toMoneyInput(initial.amount, client.currency),
+    initial?.capMinutes != null
+      ? toHoursInput(initial.capMinutes)
+      : initial?.capCents != null
+        ? toMoneyInput(initial.capCents, client.currency)
+        : '',
   )
   const [period, setPeriod] = useState<BudgetPeriod>(initial?.period ?? 'total')
   // Weekly and monthly reset days are kept apart so switching back and forth keeps each.
@@ -89,6 +114,24 @@ export function ProjectForm({
     initial?.period === 'week' ? initial.resetDay : weekStartDayToIso(weekStartsOn),
   )
   const [monthDay, setMonthDay] = useState(initial?.period === 'month' ? initial.resetDay : 1)
+
+  // Fixed fee.
+  const [fee, setFee] = useState(
+    initial?.feeCents != null ? toMoneyInput(initial.feeCents, client.currency) : '',
+  )
+  const [feePeriod, setFeePeriod] = useState<'total' | 'month'>(
+    initial?.period === 'month' ? 'month' : 'total',
+  )
+  const [includedHours, setIncludedHours] = useState(
+    initial?.capMinutes != null ? toHoursInput(initial.capMinutes) : '',
+  )
+  const [overage, setOverage] = useState<OverageMode>(initial?.overage ?? 'none')
+
+  const fixed = billingType === 'fixed'
+  const offersOverage = feePeriod === 'month' && includedHours.trim() !== ''
+  const billsOverage = offersOverage && overage === 'hourly'
+  // Unbilled billable time that stops being billed by the hour when the project turns fixed-fee.
+  const leavingMs = fixed && project?.billingType === 'hourly' ? (timeToConvert?.(false) ?? 0) : 0
   const { saving, error, run } = useSubmit()
   // Billable was flipped and there's existing time that could follow it.
   const [confirm, setConfirm] = useState<{ values: ProjectValues; ms: number } | null>(null)
@@ -98,12 +141,43 @@ export function ProjectForm({
       ? 'Leave empty for no rate (the client has none).'
       : `Leave empty to use client rate. (${formatMoney(client.hourlyRateCents, client.currency)}/hr)`
 
-  function budget(): Budget | null {
-    if (unit === 'none') return null
+  // Shown for hourly projects, and for retainers that bill overage.
+  const rateField = (
+    <Field label={`Hourly Rate (${client.currency})`}>
+      <input
+        value={rate}
+        onChange={(e) => setRate(e.target.value)}
+        inputMode="decimal"
+        placeholder={clientRate}
+      />
+    </Field>
+  )
+
+  function budget(): BudgetTerms | null {
+    if (fixed) {
+      const feeCents = parseMoney(fee, client.currency)
+      if (feeCents === null) throw new Error('Enter the fee.')
+      return {
+        capMinutes: parseHours(includedHours),
+        capCents: null,
+        period: feePeriod,
+        resetDay: feePeriod === 'month' ? monthDay : 1,
+        feeCents,
+        overage: offersOverage ? overage : 'none',
+      }
+    }
+    // An hourly project keeps the fee it had, so switching back to fixed restores it.
+    const kept = { feeCents: initial?.feeCents ?? null, overage: initial?.overage ?? 'none' }
+    if (unit === 'none') return { ...NO_BUDGET, ...kept }
     const parsed = unit === 'minutes' ? parseHours(amount) : parseMoney(amount, client.currency)
     if (parsed === null) throw new Error('Enter a budget amount, or choose No Budget.')
-    const resetDay = period === 'week' ? weekDay : period === 'month' ? monthDay : 1
-    return { unit, amount: parsed, period, resetDay }
+    return {
+      capMinutes: unit === 'minutes' ? parsed : null,
+      capCents: unit === 'cents' ? parsed : null,
+      period,
+      resetDay: period === 'week' ? weekDay : period === 'month' ? monthDay : 1,
+      ...kept,
+    }
   }
 
   function submit(e: FormEvent) {
@@ -113,10 +187,14 @@ export function ProjectForm({
         name,
         hourlyRateCents: parseMoney(rate, client.currency),
         billableByDefault: billable,
+        billingType,
         budget: budget(),
       }
+      // Billable only matters while hourly (a fixed-fee project's sessions carry no money).
       const ms =
-        project && billable !== project.billableByDefault ? (timeToConvert?.(billable) ?? 0) : 0
+        project && !fixed && billable !== project.billableByDefault
+          ? (timeToConvert?.(billable) ?? 0)
+          : 0
       if (ms > 0) {
         setConfirm({ values, ms })
         return
@@ -173,88 +251,157 @@ export function ProjectForm({
             required
           />
         </Field>
-        <div className={styles.row}>
-          <div className={styles.grow}>
-            <Field label={`Hourly Rate (${client.currency})`}>
-              <input
-                value={rate}
-                onChange={(e) => setRate(e.target.value)}
-                inputMode="decimal"
-                placeholder={clientRate}
-              />
-            </Field>
-          </div>
-          <Field label="Billable">
-            <CheckBox checked={billable} onChange={setBillable} />
-          </Field>
-        </div>
+        <Field label="Billing">
+          <Select value={billingType} options={BILLING} onChange={setBillingType} />
+        </Field>
 
-        <hr className={styles.divider} />
-
-        <div className={styles.row}>
-          <Field label="Budget">
-            <Select
-              className={styles.budgetUnit}
-              value={unit}
-              options={[
-                { value: 'none', label: 'No Budget' },
-                { value: 'minutes', label: 'Hours' },
-                { value: 'cents', label: 'Amount' },
-              ]}
-              onChange={setUnit}
-            />
-          </Field>
-          {unit !== 'none' && (
-            <div className={styles.grow}>
-              <Field label={unit === 'minutes' ? 'Hours' : `Amount (${client.currency})`}>
-                <input
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  inputMode="decimal"
-                  required
+        {fixed ? (
+          <>
+            <div className={styles.row}>
+              <div className={styles.grow}>
+                <Field label={`Fee (${client.currency})`}>
+                  <input
+                    value={fee}
+                    onChange={(e) => setFee(e.target.value)}
+                    inputMode="decimal"
+                    required
+                  />
+                </Field>
+              </div>
+              <Field label="Period">
+                <Select
+                  className={styles.budgetUnit}
+                  value={feePeriod}
+                  options={FEE_PERIODS}
+                  onChange={setFeePeriod}
                 />
+              </Field>
+              {feePeriod === 'month' && (
+                <Field label="On Day">
+                  <Select
+                    className={styles.resetDay}
+                    mono
+                    value={monthDay}
+                    options={MONTH_DAYS}
+                    onChange={setMonthDay}
+                  />
+                </Field>
+              )}
+            </div>
+            <div className={styles.row}>
+              <div className={styles.grow}>
+                <Field label="Included Hours">
+                  <input
+                    value={includedHours}
+                    onChange={(e) => setIncludedHours(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="Optional"
+                  />
+                </Field>
+              </div>
+              {offersOverage && (
+                <Field label="Overage">
+                  <Select
+                    className={styles.budgetUnit}
+                    value={overage}
+                    options={OVERAGE}
+                    onChange={setOverage}
+                  />
+                </Field>
+              )}
+            </div>
+            {billsOverage && rateField}
+            <p className={styles.fieldHint}>
+              {feePeriod === 'total'
+                ? 'A one-off fee. Included Hours, if set, shows a budget bar.'
+                : billsOverage
+                  ? 'A monthly retainer. Time past the included hours each month is billed hourly.'
+                  : 'A monthly retainer. Unused hours don’t roll over.'}
+            </p>
+            {leavingMs > 0 && (
+              <p className={styles.note}>
+                {formatClock(leavingMs)} of unbilled time will leave Billing. Its sessions aren’t
+                changed, so switching back to Hourly brings it back.
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <div className={styles.row}>
+              <div className={styles.grow}>{rateField}</div>
+              <Field label="Billable">
+                <CheckBox checked={billable} onChange={setBillable} />
               </Field>
             </div>
-          )}
-        </div>
-        {unit !== 'none' && (
-          <div className={styles.row}>
-            <div className={styles.grow}>
-              <Field label="Resets">
-                <Select value={period} options={PERIODS} onChange={setPeriod} />
+
+            <hr className={styles.divider} />
+
+            <div className={styles.row}>
+              <Field label="Budget">
+                <Select
+                  className={styles.budgetUnit}
+                  value={unit}
+                  options={[
+                    { value: 'none', label: 'No Budget' },
+                    { value: 'minutes', label: 'Hours' },
+                    { value: 'cents', label: 'Amount' },
+                  ]}
+                  onChange={setUnit}
+                />
               </Field>
+              {unit !== 'none' && (
+                <div className={styles.grow}>
+                  <Field label={unit === 'minutes' ? 'Hours' : `Amount (${client.currency})`}>
+                    <input
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      inputMode="decimal"
+                      required
+                    />
+                  </Field>
+                </div>
+              )}
             </div>
-            {period === 'week' && (
-              <Field label="On Day">
-                <Select
-                  className={styles.resetDay}
-                  mono
-                  value={weekDay}
-                  options={WEEKDAYS}
-                  onChange={setWeekDay}
-                />
-              </Field>
+            {unit !== 'none' && (
+              <div className={styles.row}>
+                <div className={styles.grow}>
+                  <Field label="Resets">
+                    <Select value={period} options={PERIODS} onChange={setPeriod} />
+                  </Field>
+                </div>
+                {period === 'week' && (
+                  <Field label="On Day">
+                    <Select
+                      className={styles.resetDay}
+                      mono
+                      value={weekDay}
+                      options={WEEKDAYS}
+                      onChange={setWeekDay}
+                    />
+                  </Field>
+                )}
+                {period === 'month' && (
+                  <Field label="On Day">
+                    <Select
+                      className={styles.resetDay}
+                      mono
+                      value={monthDay}
+                      options={MONTH_DAYS}
+                      onChange={setMonthDay}
+                    />
+                  </Field>
+                )}
+              </div>
             )}
-            {period === 'month' && (
-              <Field label="On Day">
-                <Select
-                  className={styles.resetDay}
-                  mono
-                  value={monthDay}
-                  options={MONTH_DAYS}
-                  onChange={setMonthDay}
-                />
-              </Field>
+            {/* Spans both columns, under Resets and On Day, as in the design. */}
+            {unit !== 'none' && (
+              <p className={styles.fieldHint}>
+                {period === 'total'
+                  ? 'Fixed cap for the whole project.'
+                  : 'A rolling cap. Counts time in the current period.'}
+              </p>
             )}
-          </div>
-        )}
-        {/* Spans both columns, under Resets and On Day, as in the design. */}
-        {unit !== 'none' && (
-          <p className={styles.fieldHint}>
-            {period === 'total'
-              ? 'Fixed cap for the whole project.'
-              : 'A rolling cap, for retainers. Counts billable time in the current period.'}
-          </p>
+          </>
         )}
 
         {error && (

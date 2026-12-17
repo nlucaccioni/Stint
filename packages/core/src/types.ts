@@ -34,17 +34,41 @@ export interface Project extends SyncFields {
   /** Default for `billable` on new sessions in this project. */
   billableByDefault: boolean
   archived: boolean
-  /** Hours budget, in minutes. At most one of budgetMinutes/budgetCents is set. */
-  budgetMinutes: number | null
-  /** Money budget, in the client's currency. */
-  budgetCents: number | null
-  budgetPeriod: BudgetPeriod
-  /** Day of the month (1–28) a monthly budget resets. */
-  budgetResetDay: number
+  /** Paid by the hour, or a set fee (its terms are on the project's Budget records). */
+  billingType: BillingType
 }
 
-/** `total` = a fixed cap for the life of the project; `week`/`month` = a rolling cap. */
+export type BillingType = 'hourly' | 'fixed'
+
+/** `total` = one cap for the whole stretch; `week`/`month` = a rolling cap. */
 export type BudgetPeriod = 'total' | 'week' | 'month'
+
+/** Retainer time past the included hours: not charged, or charged by the hour. */
+export type OverageMode = 'none' | 'hourly'
+
+/** A project's budget and fee terms as entered (SPEC.md §5 Budget). */
+export interface BudgetTerms {
+  /** Hours cap, in minutes. At most one of capMinutes/capCents is set. */
+  capMinutes: number | null
+  /** Money cap, in the client's currency (hourly projects only). */
+  capCents: number | null
+  period: BudgetPeriod
+  /** Monthly: day of the month, 1–28. Weekly: ISO weekday, 1 = Monday … 7 = Sunday. */
+  resetDay: number
+  /** Fixed-fee projects only: a one-off fee (`total`) or a monthly retainer (`month`). */
+  feeCents: number | null
+  /** Fixed-fee monthly budgets with an hours cap only. */
+  overage: OverageMode
+}
+
+/**
+ * A project's budget terms from `startsAt` until its next record's, so past
+ * periods keep the terms they had. The current one is the latest that has started.
+ */
+export interface Budget extends SyncFields, BudgetTerms {
+  projectId: string
+  startsAt: number
+}
 
 export type SessionSource = 'timer' | 'manual' | 'split'
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { ChangeContext } from '../src/changes'
-import type { BillingBatch, Client, Project, Session } from '../src/types'
+import type { BillingBatch, Budget, Client, Project, Session } from '../src/types'
 
 export const MIN = 60_000
 export const HOUR = 60 * MIN
@@ -36,10 +36,24 @@ export function project(overrides: Partial<Project> = {}): Project {
     hourlyRateCents: null,
     billableByDefault: true,
     archived: false,
-    budgetMinutes: null,
-    budgetCents: null,
-    budgetPeriod: 'total',
-    budgetResetDay: 1,
+    billingType: 'hourly',
+    ...overrides,
+  }
+}
+
+/** A budget record for p1 covering all time; no cap or fee unless given. */
+export function budget(overrides: Partial<Budget> = {}): Budget {
+  return {
+    ...sync,
+    id: 'bud1',
+    projectId: 'p1',
+    startsAt: 0,
+    capMinutes: null,
+    capCents: null,
+    period: 'total',
+    resetDay: 1,
+    feeCents: null,
+    overage: 'none',
     ...overrides,
   }
 }

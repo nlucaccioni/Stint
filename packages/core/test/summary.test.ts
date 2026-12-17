@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { budgetFields } from '../src/budget'
+import { NO_BUDGET } from '../src/budget'
 import { StintError } from '../src/errors'
 import { deleteProjectSessions, projectSessionsToConvert } from '../src/sessions'
 import { projectSummaries } from '../src/summary'
-import { HOUR, at, client, ctx, project, session } from './fixtures'
+import { HOUR, at, budget, client, ctx, project, session } from './fixtures'
 
 const now = at(2026, 3, 18, 15)
-const base = { clients: [client()], now, zone: 'America/New_York' }
+const base = {
+  clients: [client()],
+  budgets: [],
+  now,
+  zone: 'America/New_York',
+}
 
 describe('projectSummaries', () => {
   it('splits unbilled billable time from everything recorded', () => {
@@ -43,6 +48,7 @@ describe('projectSummaries', () => {
       recordedMs: 8 * HOUR,
       sessionCount: 4,
       hasBilledTime: true,
+      periodMs: null,
       budget: null,
     })
     expect(summaries.get('empty')).toMatchObject({
@@ -54,9 +60,37 @@ describe('projectSummaries', () => {
   })
 
   it('includes budget usage', () => {
-    const p = project(budgetFields({ unit: 'minutes', amount: 600, period: 'total', resetDay: 1 }))
-    const summaries = projectSummaries({ ...base, projects: [p], sessions: [session()] })
+    const summaries = projectSummaries({
+      ...base,
+      projects: [project()],
+      budgets: [budget({ capMinutes: 600 })],
+      sessions: [session()],
+    })
     expect(summaries.get('p1')?.budget?.fraction).toBe(0.1)
+  })
+
+  it('shows a fixed-fee project’s time in its current period, and none as unbilled', () => {
+    const summaries = projectSummaries({
+      ...base,
+      projects: [project({ billingType: 'fixed' })],
+      budgets: [budget({ ...NO_BUDGET, feeCents: 100_000, period: 'month' })],
+      sessions: [
+        session({ id: '1', startedAt: at(2026, 3, 2, 14), endedAt: at(2026, 3, 2, 16) }),
+        session({
+          id: '2',
+          billable: false,
+          startedAt: at(2026, 3, 3, 14),
+          endedAt: at(2026, 3, 3, 15),
+        }),
+        session({ id: '3', startedAt: at(2026, 2, 2, 14), endedAt: at(2026, 2, 2, 20) }), // February
+      ],
+    })
+    expect(summaries.get('p1')).toMatchObject({
+      unbilledMs: 0,
+      nonBillableMs: 0,
+      periodMs: 3 * HOUR,
+      recordedMs: 9 * HOUR,
+    })
   })
 })
 

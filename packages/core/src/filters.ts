@@ -2,6 +2,7 @@
 // The Time tab's filters (SPEC.md §6 "Time tab"): which client or project, and
 // which billing state.
 import { billingStatus } from './billing'
+import { ALL_HOURLY, isBilledHourly, isFixedFee, type HourlyBilling } from './overage'
 import type { BillingBatch, Client, Project, Session } from './types'
 
 export type ScopeFilter =
@@ -11,6 +12,7 @@ export const BILLING_FILTERS = [
   'all',
   'billable',
   'nonBillable',
+  'fixedFee',
   'unbilled',
   'billed',
   'paid',
@@ -51,11 +53,17 @@ export function resolveFilter(
   return exists ? filter : { ...filter, scope: NO_FILTER.scope }
 }
 
+/**
+ * Billable means billed by the hour: billable time on hourly projects and
+ * retainer overage (a session counts if any of it is). Unbilled is about billing
+ * batches, which fixed-fee projects don't go into.
+ */
 export function filterSessions(
   sessions: readonly Session[],
   filter: SessionFilter,
   projects: readonly Pick<Project, 'id' | 'clientId'>[],
   batches: ReadonlyMap<string, Pick<BillingBatch, 'paidAt'>>,
+  hourly: HourlyBilling = ALL_HOURLY,
 ): Session[] {
   const { scope, billing } = filter
   const clientOf = new Map(projects.map((p) => [p.id, p.clientId]))
@@ -66,9 +74,13 @@ export function filterSessions(
       case 'all':
         return true
       case 'billable':
-        return s.billable
+        return isBilledHourly(s, hourly)
       case 'nonBillable':
-        return !s.billable
+        return !isFixedFee(s, hourly) && !s.billable
+      case 'fixedFee':
+        return isFixedFee(s, hourly)
+      case 'unbilled':
+        return !isFixedFee(s, hourly) && billingStatus(s, batches) === 'unbilled'
       default:
         return billingStatus(s, batches) === billing
     }

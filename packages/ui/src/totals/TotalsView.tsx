@@ -3,6 +3,7 @@
 // and time per day. Everything is computed from sessions (core), never stored.
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import {
+  ALL_HOURLY,
   computeTotals,
   filterSessions,
   dailyTotals,
@@ -11,6 +12,7 @@ import {
   inListOrder,
   toLocalParts,
   type Client,
+  type HourlyBilling,
   type Money,
   type Project,
   type RangePreset,
@@ -63,14 +65,18 @@ export interface TotalsViewProps {
   onShowExport: () => void
   /** A client or project row: its time on the Time tab, for the same range. */
   onShowTime: (scope: ScopeFilter) => void
+  /** Which time is billed by the hour (fixed-fee projects bill only retainer overage). */
+  hourly?: HourlyBilling
 }
 
 export function TotalsView(props: TotalsViewProps) {
-  const { selection, range, filter, projects, clients, zone } = props
+  const { selection, range, filter, projects, clients, zone, hourly = ALL_HOURLY } = props
+  // The Billable filter shows exactly the time billed by the hour.
+  const billableOnly = filter.billing === 'billable'
   const batchById = useMemo(() => new Map(props.batches.map((b) => [b.id, b])), [props.batches])
   const sessions = useMemo(
-    () => filterSessions(props.sessions, filter, projects, batchById),
-    [props.sessions, filter, projects, batchById],
+    () => filterSessions(props.sessions, filter, projects, batchById, hourly),
+    [props.sessions, filter, projects, batchById, hourly],
   )
   const [exportStatus, setExportStatus] = useState<
     { kind: 'done'; count: number } | { kind: 'error'; message: string } | null
@@ -93,13 +99,15 @@ export function TotalsView(props: TotalsViewProps) {
   const now = useNow(sessions.some((s) => s.endedAt === null))
 
   const totals = useMemo(
-    () => computeTotals({ sessions, projects, clients, range, now }),
-    [sessions, projects, clients, range, now],
+    () => computeTotals({ sessions, projects, clients, range, now, hourly, billableOnly }),
+    [sessions, projects, clients, range, now, hourly, billableOnly],
   )
   const days = useMemo(() => {
     const spanDays = (range.end - range.start) / 86_400_000
-    return spanDays <= MAX_DAYS_LISTED ? dailyTotals(sessions, range, zone, now) : null
-  }, [sessions, range, zone, now])
+    return spanDays <= MAX_DAYS_LISTED
+      ? dailyTotals(sessions, range, zone, now, hourly, billableOnly)
+      : null
+  }, [sessions, range, zone, now, billableOnly, hourly])
 
   const clientById = new Map(clients.map((c) => [c.id, c]))
   const projectById = new Map(projects.map((p) => [p.id, p]))

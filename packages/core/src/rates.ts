@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Client, Money, Project } from './types'
 
-const MS_PER_HOUR = 3_600_000
+export const MS_PER_HOUR = 3_600_000
 
 /**
  * Hourly rate that applies to a project's time: the project's own rate if set,

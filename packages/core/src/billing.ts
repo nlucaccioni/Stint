@@ -62,8 +62,8 @@ export function roundDuration(ms: number, rounding: Pick<Rounding, 'minutes' | '
 
 /**
  * Sessions that can go into a new batch for `clientId` (or just its project
- * `projectId`): unbilled, billable, finished, and *started* within `range` (whole
- * sessions; you can't bill half).
+ * `projectId`): on an hourly project, unbilled, billable, finished, and *started*
+ * within `range` (whole sessions; you can't bill half).
  */
 export function batchCandidates(
   sessions: readonly Session[],
@@ -72,9 +72,15 @@ export function batchCandidates(
   range: TimeRange,
   projectId?: string,
 ): Session[] {
+  // Fixed-fee projects are invoiced outside Stint, overage included (SPEC.md §6).
   const ownProjects = new Set(
     projects
-      .filter((p) => p.clientId === clientId && (projectId === undefined || p.id === projectId))
+      .filter(
+        (p) =>
+          p.clientId === clientId &&
+          p.billingType === 'hourly' &&
+          (projectId === undefined || p.id === projectId),
+      )
       .map((p) => p.id),
   )
   return sessions

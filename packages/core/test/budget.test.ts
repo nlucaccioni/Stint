@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import {
+  NO_BUDGET,
   assertBudgetHasRate,
-  budgetFields,
+  budgetAt,
   budgetRange,
   budgetUsage,
   isoToWeekStartDay,
   parseHours,
-  projectBudget,
   toHoursInput,
+  validBudgetTerms,
   weekStartDayToIso,
-  type Budget,
 } from '../src/budget'
 import { StintError } from '../src/errors'
-import { at, client, project, session } from './fixtures'
+import type { BudgetTerms } from '../src/types'
+import { HOUR, at, budget, client, project, session } from './fixtures'
 
 const NY = 'America/New_York'
 
@@ -26,81 +27,134 @@ function code(fn: () => unknown): string | undefined {
   }
 }
 
-const hours = (h: number, period: Budget['period'] = 'total', resetDay = 1): Budget => ({
-  unit: 'minutes',
-  amount: h * 60,
+const hours = (h: number, period: BudgetTerms['period'] = 'total', resetDay = 1): BudgetTerms => ({
+  ...NO_BUDGET,
+  capMinutes: h * 60,
   period,
   resetDay,
 })
 
-describe('budgetFields', () => {
-  it('stores hours and money budgets in their own field', () => {
-    expect(budgetFields(hours(20))).toEqual({
-      budgetMinutes: 1200,
-      budgetCents: null,
-      budgetPeriod: 'total',
-      budgetResetDay: 1,
-    })
-    expect(budgetFields({ unit: 'cents', amount: 500_000, period: 'month', resetDay: 15 })).toEqual(
-      { budgetMinutes: null, budgetCents: 500_000, budgetPeriod: 'month', budgetResetDay: 15 },
-    )
+describe('validBudgetTerms', () => {
+  it('keeps an hours or money cap on an hourly project', () => {
+    expect(validBudgetTerms(hours(20), 'hourly')).toEqual(hours(20))
+    const money = { ...NO_BUDGET, capCents: 500_000, period: 'month', resetDay: 15 } as const
+    expect(validBudgetTerms(money, 'hourly')).toEqual(money)
   })
 
-  it('clears with null and round-trips through projectBudget', () => {
-    expect(projectBudget(project(budgetFields(null)))).toBeNull()
-    const b = { unit: 'cents', amount: 900, period: 'week', resetDay: 1 } as const
-    expect(projectBudget(project(budgetFields(b)))).toEqual(b)
+  it('is NO_BUDGET for null on an hourly project', () => {
+    expect(validBudgetTerms(null, 'hourly')).toEqual(NO_BUDGET)
   })
 
-  it('ignores the reset day for a fixed budget', () => {
-    expect(budgetFields(hours(5, 'total', 40)).budgetResetDay).toBe(1)
+  it('ignores the reset day for a budget over the whole stretch', () => {
+    expect(validBudgetTerms(hours(5, 'total', 40), 'hourly').resetDay).toBe(1)
   })
 
   it('keeps a weekday (1–7) for a weekly budget', () => {
-    expect(budgetFields(hours(5, 'week', 7)).budgetResetDay).toBe(7)
+    expect(validBudgetTerms(hours(5, 'week', 7), 'hourly').resetDay).toBe(7)
+  })
+
+  it('keeps a fee on an hourly project, so switching back to fixed restores it', () => {
+    const terms = { ...NO_BUDGET, feeCents: 200_000, period: 'month' } as const
+    expect(validBudgetTerms(terms, 'hourly')).toEqual(terms)
   })
 
   it.each([
-    [{ amount: 0 }],
-    [{ amount: -60 }],
-    [{ amount: 1.5 }],
-    [{ period: 'year' as Budget['period'] }],
+    [{ capMinutes: 0 }],
+    [{ capMinutes: -60 }],
+    [{ capMinutes: 1.5 }],
+    [{ capCents: 100 }], // both caps
+    [{ period: 'year' as BudgetTerms['period'] }],
     [{ period: 'month' as const, resetDay: 29 }],
     [{ period: 'month' as const, resetDay: 0 }],
     [{ period: 'week' as const, resetDay: 0 }],
     [{ period: 'week' as const, resetDay: 8 }],
+    [{ feeCents: 0 }],
   ])('rejects %o', (bad) => {
-    expect(code(() => budgetFields({ ...hours(10), ...bad }))).toBe('invalid-budget')
+    expect(code(() => validBudgetTerms({ ...hours(10), ...bad }, 'hourly'))).toBe('invalid-budget')
+  })
+
+  describe('on a fixed-fee project', () => {
+    const fee = (terms: Partial<BudgetTerms>): BudgetTerms => ({
+      ...NO_BUDGET,
+      feeCents: 200_000,
+      ...terms,
+    })
+
+    it('needs a fee', () => {
+      expect(code(() => validBudgetTerms(null, 'fixed'))).toBe('invalid-budget')
+      expect(code(() => validBudgetTerms(hours(10), 'fixed'))).toBe('invalid-budget')
+    })
+
+    it('allows a one-off or monthly fee, with or without included hours', () => {
+      expect(validBudgetTerms(fee({}), 'fixed')).toEqual(fee({}))
+      const retainer = fee({ period: 'month', capMinutes: 1200, overage: 'hourly' })
+      expect(validBudgetTerms(retainer, 'fixed')).toEqual(retainer)
+    })
+
+    it('refuses a money cap or a weekly fee', () => {
+      expect(code(() => validBudgetTerms(fee({ capCents: 100 }), 'fixed'))).toBe('invalid-budget')
+      expect(code(() => validBudgetTerms(fee({ period: 'week' }), 'fixed'))).toBe('invalid-budget')
+    })
+
+    it('drops overage unless it’s a monthly retainer with included hours', () => {
+      expect(validBudgetTerms(fee({ overage: 'hourly' }), 'fixed').overage).toBe('none')
+      expect(validBudgetTerms(fee({ period: 'month', overage: 'hourly' }), 'fixed').overage).toBe(
+        'none',
+      )
+    })
   })
 })
 
 describe('assertBudgetHasRate', () => {
-  const money = budgetFields({ unit: 'cents', amount: 100_000, period: 'total', resetDay: 1 })
+  const money = { ...NO_BUDGET, capCents: 100_000 }
 
-  it('needs a project or client rate for a money budget', () => {
+  it('needs a project or client rate for a money cap', () => {
     const noRate = client({ hourlyRateCents: null })
-    expect(code(() => assertBudgetHasRate(project(money), noRate))).toBe('invalid-budget')
+    expect(code(() => assertBudgetHasRate(money, project(), noRate))).toBe('invalid-budget')
     expect(() =>
-      assertBudgetHasRate(project({ ...money, hourlyRateCents: 5000 }), noRate),
+      assertBudgetHasRate(money, project({ hourlyRateCents: 5000 }), noRate),
     ).not.toThrow()
-    expect(() => assertBudgetHasRate(project(money), client())).not.toThrow()
+    expect(() => assertBudgetHasRate(money, project(), client())).not.toThrow()
   })
 
-  it('allows an hours budget without a rate', () => {
-    const p = project(budgetFields(hours(10)))
-    expect(() => assertBudgetHasRate(p, client({ hourlyRateCents: null }))).not.toThrow()
+  it('allows an hours cap without a rate', () => {
+    expect(() =>
+      assertBudgetHasRate(hours(10), project(), client({ hourlyRateCents: null })),
+    ).not.toThrow()
+  })
+})
+
+describe('budgetAt', () => {
+  const records = [
+    budget({ id: 'a', startsAt: 0 }),
+    budget({ id: 'c', startsAt: 300 }),
+    budget({ id: 'b', startsAt: 100 }),
+    budget({ id: 'gone', startsAt: 200, deletedAt: 5 }),
+    budget({ id: 'other', projectId: 'p2', startsAt: 250 }),
+  ]
+
+  it('is the latest of the project’s records that has started', () => {
+    expect(budgetAt(records, 'p1', 50)?.id).toBe('a')
+    expect(budgetAt(records, 'p1', 250)?.id).toBe('b')
+    expect(budgetAt(records, 'p1', 300)?.id).toBe('c')
+  })
+
+  it('is null before the first record and for a project without one', () => {
+    expect(budgetAt([budget({ startsAt: 100 })], 'p1', 50)).toBeNull()
+    expect(budgetAt(records, 'p3', 1000)).toBeNull()
   })
 })
 
 describe('budgetRange', () => {
   const now = at(2026, 3, 18, 15) // Wednesday 2026-03-18, 11:00 in New York
+  const range = (terms: BudgetTerms, at = now) => budgetRange({ ...terms, startsAt: 500 }, at, NY)
 
-  it('is unbounded for a fixed budget', () => {
-    expect(budgetRange(hours(1), now, NY)).toBeNull()
+  it('runs from the budget’s start for a budget over the whole stretch', () => {
+    expect(range(hours(1))).toEqual({ start: 500, end: Infinity })
   })
 
   it('is the current local week for a weekly budget', () => {
-    expect(budgetRange(hours(1, 'week'), now, NY)).toEqual({
+    expect(range(hours(1, 'week'))).toEqual({
       start: at(2026, 3, 16, 4), // Monday midnight EDT
       end: at(2026, 3, 23, 4),
     })
@@ -108,23 +162,23 @@ describe('budgetRange', () => {
 
   it('starts a weekly budget on its reset weekday', () => {
     // Reset on Wednesday (3): the week runs Wednesday to Wednesday.
-    expect(budgetRange(hours(1, 'week', 3), now, NY)).toEqual({
+    expect(range(hours(1, 'week', 3))).toEqual({
       start: at(2026, 3, 18, 4),
       end: at(2026, 3, 25, 4),
     })
     // Reset on Sunday (7): the week began last Sunday.
-    expect(budgetRange(hours(1, 'week', 7), now, NY)?.start).toBe(at(2026, 3, 15, 4))
+    expect(range(hours(1, 'week', 7)).start).toBe(at(2026, 3, 15, 4))
   })
 
   it('starts on this month’s reset day once it has passed', () => {
-    expect(budgetRange(hours(1, 'month', 15), now, NY)).toEqual({
+    expect(range(hours(1, 'month', 15))).toEqual({
       start: at(2026, 3, 15, 4),
       end: at(2026, 4, 15, 4),
     })
   })
 
   it('starts on last month’s reset day before it comes round', () => {
-    expect(budgetRange(hours(1, 'month', 20), now, NY)).toEqual({
+    expect(range(hours(1, 'month', 20))).toEqual({
       start: at(2026, 2, 20, 5), // EST before the DST change
       end: at(2026, 3, 20, 4),
     })
@@ -132,127 +186,197 @@ describe('budgetRange', () => {
 
   it('resets exactly at local midnight on the reset day', () => {
     const midnight = at(2026, 3, 20, 4)
-    expect(budgetRange(hours(1, 'month', 20), midnight, NY)?.start).toBe(midnight)
+    expect(range(hours(1, 'month', 20), midnight).start).toBe(midnight)
   })
 })
 
 describe('budgetUsage', () => {
   const now = at(2026, 3, 18, 15)
   const base = { client: client(), now, zone: NY }
-
-  it('is null without a budget', () => {
-    expect(budgetUsage({ ...base, project: project(), sessions: [] })).toBeNull()
-  })
-
-  it('counts only this project’s billable, non-deleted sessions, including a running one', () => {
-    const p = project(budgetFields(hours(10)))
-    const usage = budgetUsage({
+  const usage = (
+    terms: BudgetTerms | null,
+    sessions: Parameters<typeof budgetUsage>[0]['sessions'],
+    p = project(),
+    rest: Partial<Parameters<typeof budgetUsage>[0]> = {},
+  ) =>
+    budgetUsage({
       ...base,
       project: p,
+      budgets: terms ? [budget(terms)] : [],
+      sessions,
+      ...rest,
+    })
+
+  it('is null without a budget, or with only a fee on an hourly project', () => {
+    expect(usage(null, [])).toBeNull()
+    expect(usage({ ...NO_BUDGET, feeCents: 1000 }, [])).toBeNull()
+  })
+
+  it('counts all of this project’s non-deleted time against an hours cap, including a running session', () => {
+    const result = usage(hours(10), [
+      session({ id: '1', startedAt: at(2026, 1, 5, 9), endedAt: at(2026, 1, 5, 11) }),
+      session({ id: '2', startedAt: at(2026, 3, 18, 14), endedAt: null }), // running, 1h
+      // Non-billable time counts too: an hours cap measures time spent.
+      session({
+        id: '3',
+        billable: false,
+        startedAt: at(2026, 3, 1, 9),
+        endedAt: at(2026, 3, 1, 12),
+      }),
+      session({ id: '4', deletedAt: 1, startedAt: at(2026, 3, 2, 9), endedAt: at(2026, 3, 2, 12) }),
+      session({
+        id: '5',
+        projectId: 'other',
+        startedAt: at(2026, 3, 3, 9),
+        endedAt: at(2026, 3, 3, 12),
+      }),
+    ])
+    expect(result).toMatchObject({ used: 360, fraction: 0.6, spentMs: 6 * HOUR })
+  })
+
+  it('counts from the budget’s start', () => {
+    const result = budgetUsage({
+      ...base,
+      project: project(),
+      budgets: [budget({ ...hours(10), startsAt: at(2026, 2, 1) })],
       sessions: [
         session({ id: '1', startedAt: at(2026, 1, 5, 9), endedAt: at(2026, 1, 5, 11) }),
-        session({ id: '2', startedAt: at(2026, 3, 18, 14), endedAt: null }), // running, 1h
-        session({
-          id: '3',
-          billable: false,
-          startedAt: at(2026, 3, 1, 9),
-          endedAt: at(2026, 3, 1, 12),
-        }),
-        session({
-          id: '4',
-          deletedAt: 1,
-          startedAt: at(2026, 3, 2, 9),
-          endedAt: at(2026, 3, 2, 12),
-        }),
-        session({
-          id: '5',
-          projectId: 'other',
-          startedAt: at(2026, 3, 3, 9),
-          endedAt: at(2026, 3, 3, 12),
-        }),
+        session({ id: '2', startedAt: at(2026, 3, 5, 9), endedAt: at(2026, 3, 5, 10) }),
       ],
     })
-    expect(usage).toMatchObject({ range: null, used: 180, fraction: 0.3 })
+    expect(result?.used).toBe(60)
   })
 
-  it('includes billed sessions in a fixed budget', () => {
-    const p = project(budgetFields(hours(2)))
-    const usage = budgetUsage({
-      ...base,
-      project: p,
-      sessions: [
-        session({
-          id: '1',
-          billingBatchId: 'b1',
-          startedAt: at(2026, 1, 5, 9),
-          endedAt: at(2026, 1, 5, 12),
-        }),
-      ],
-    })
-    expect(usage?.fraction).toBe(1.5)
+  it('includes billed sessions', () => {
+    const result = usage(hours(2), [
+      session({ billingBatchId: 'b1', startedAt: at(2026, 1, 5, 9), endedAt: at(2026, 1, 5, 12) }),
+    ])
+    expect(result?.fraction).toBe(1.5)
   })
 
   it('clips a rolling budget to the current period', () => {
-    const p = project(budgetFields(hours(4, 'week')))
-    const usage = budgetUsage({
-      ...base,
-      project: p,
-      sessions: [
-        // Sunday 23:00 to Monday 01:00 New York time: only the Monday hour counts.
-        session({ id: '1', startedAt: at(2026, 3, 16, 3), endedAt: at(2026, 3, 16, 5) }),
-        session({ id: '2', startedAt: at(2026, 3, 9, 12), endedAt: at(2026, 3, 9, 15) }), // last week
-      ],
-    })
-    expect(usage).toMatchObject({ used: 60, fraction: 0.25 })
+    const result = usage(hours(4, 'week'), [
+      // Sunday 23:00 to Monday 01:00 New York time: only the Monday hour counts.
+      session({ id: '1', startedAt: at(2026, 3, 16, 3), endedAt: at(2026, 3, 16, 5) }),
+      session({ id: '2', startedAt: at(2026, 3, 9, 12), endedAt: at(2026, 3, 9, 15) }), // last week
+    ])
+    expect(result).toMatchObject({ used: 60, fraction: 0.25 })
   })
 
-  it('measures money at the billed rate for billed sessions and the effective rate otherwise', () => {
-    const p = project({
-      ...budgetFields({ unit: 'cents', amount: 100_000, period: 'total', resetDay: 1 }),
-      hourlyRateCents: 15_000,
+  describe('money cap', () => {
+    const money = { ...NO_BUDGET, capCents: 100_000 }
+
+    it('measures at the billed rate for billed sessions and the effective rate otherwise', () => {
+      const result = usage(
+        money,
+        [
+          session({
+            id: '1',
+            billingBatchId: 'b1',
+            billedRateCents: 12_000,
+            startedAt: at(2026, 1, 5, 9),
+            endedAt: at(2026, 1, 5, 11),
+          }),
+          session({ id: '2', startedAt: at(2026, 3, 2, 9), endedAt: at(2026, 3, 2, 9, 30) }),
+        ],
+        project({ hourlyRateCents: 15_000 }),
+      )
+      // 2h × $120 + 0.5h × $150 = $315
+      expect(result).toMatchObject({ used: 31_500, fraction: 0.315 })
     })
-    const usage = budgetUsage({
-      ...base,
-      project: p,
-      sessions: [
-        session({
-          id: '1',
-          billingBatchId: 'b1',
-          billedRateCents: 12_000,
-          startedAt: at(2026, 1, 5, 9),
-          endedAt: at(2026, 1, 5, 11),
-        }),
-        session({ id: '2', startedAt: at(2026, 3, 2, 9), endedAt: at(2026, 3, 2, 9, 30) }),
-      ],
+
+    it('counts only billable time', () => {
+      const result = usage(money, [session({ billable: false })])
+      expect(result).toMatchObject({ used: 0, spentMs: 0 })
     })
-    // 2h × $120 + 0.5h × $150 = $315
-    expect(usage).toMatchObject({ used: 31_500, fraction: 0.315 })
+
+    it('counts nothing for time billed with no rate', () => {
+      const result = usage(
+        money,
+        [session({ billingBatchId: 'b1', billedRateCents: null })],
+        project({ hourlyRateCents: 15_000 }),
+      )
+      expect(result).toMatchObject({ used: 0, fraction: 0 })
+    })
+
+    it('has no usage once the rate is gone', () => {
+      const result = usage(money, [session()], project(), {
+        client: client({ hourlyRateCents: null }),
+      })
+      expect(result).toMatchObject({ used: null, fraction: null })
+    })
   })
 
-  it('counts nothing for time billed with no rate', () => {
-    const p = project({
-      ...budgetFields({ unit: 'cents', amount: 100_000, period: 'total', resetDay: 1 }),
-      hourlyRateCents: 15_000,
-    })
-    const usage = budgetUsage({
-      ...base,
-      project: p,
-      sessions: [session({ id: '1', billingBatchId: 'b1', billedRateCents: null })],
-    })
-    expect(usage).toMatchObject({ used: 0, fraction: 0 })
-  })
+  describe('fixed fee', () => {
+    const fixed = project({ billingType: 'fixed', hourlyRateCents: 10_000 })
+    const retainer: BudgetTerms = {
+      ...NO_BUDGET,
+      feeCents: 200_000,
+      period: 'month',
+      capMinutes: 10 * 60,
+      overage: 'hourly',
+    }
+    // 12h this month (March, from the 1st in New York), and 3h last month.
+    const sessions = [
+      session({ id: '1', startedAt: at(2026, 2, 20, 14), endedAt: at(2026, 2, 20, 17) }),
+      session({ id: '2', startedAt: at(2026, 3, 2, 14), endedAt: at(2026, 3, 2, 22) }),
+      session({
+        id: '3',
+        billable: false,
+        startedAt: at(2026, 3, 10, 14),
+        endedAt: at(2026, 3, 10, 18),
+      }),
+    ]
 
-  it('has no usage for a money budget once the rate is gone', () => {
-    const p = project(
-      budgetFields({ unit: 'cents', amount: 100_000, period: 'total', resetDay: 1 }),
-    )
-    const usage = budgetUsage({
-      ...base,
-      client: client({ hourlyRateCents: null }),
-      project: p,
-      sessions: [session()],
+    it('measures a retainer’s month, with time past the cap as overage at the hourly rate', () => {
+      const result = usage(retainer, sessions, fixed)
+      expect(result).toMatchObject({
+        spentMs: 12 * HOUR,
+        used: 720,
+        fraction: 1.2,
+        overage: { ms: 2 * HOUR, cents: 20_000 },
+      })
+      // ($2,000 + $200) / 12h
+      expect(result?.effectiveRateCents).toBe(18_333)
     })
-    expect(usage).toMatchObject({ used: null, fraction: null })
+
+    it('values overage at its exact time (rounding is for Billing)', () => {
+      const result = usage(
+        retainer,
+        [session({ startedAt: at(2026, 3, 2, 14), endedAt: at(2026, 3, 3, 0, 7) })], // 10:07
+        fixed,
+      )
+      expect(result?.overage).toEqual({ ms: 7 * 60_000, cents: 1167 })
+    })
+
+    it('shows overage time but no amount without a rate', () => {
+      const result = usage(retainer, sessions, project({ billingType: 'fixed' }), {
+        client: client({ hourlyRateCents: null }),
+      })
+      expect(result?.overage).toEqual({ ms: 2 * HOUR, cents: null })
+      expect(result?.effectiveRateCents).toBe(16_667) // $2,000 / 12h
+    })
+
+    it('has no overage when the retainer doesn’t charge for it', () => {
+      const result = usage({ ...retainer, overage: 'none' }, sessions, fixed)
+      expect(result?.overage).toBeNull()
+      expect(result?.fraction).toBe(1.2)
+    })
+
+    it('tracks a one-off fee with no cap: time spent and the effective rate', () => {
+      const result = usage({ ...NO_BUDGET, feeCents: 300_000 }, sessions, fixed)
+      expect(result).toMatchObject({ cap: null, used: null, fraction: null, spentMs: 15 * HOUR })
+      expect(result?.effectiveRateCents).toBe(20_000) // $3,000 / 15h
+    })
+
+    it('has no effective rate until time is tracked', () => {
+      expect(usage(retainer, [], fixed)?.effectiveRateCents).toBeNull()
+    })
+
+    it('ignores a money cap left from when the project was hourly', () => {
+      const result = usage({ ...NO_BUDGET, feeCents: 1000, capCents: 5000 }, sessions, fixed)
+      expect(result?.cap).toBeNull()
+    })
   })
 })
 

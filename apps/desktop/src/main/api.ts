@@ -10,6 +10,11 @@ import {
   ROUNDING_STEPS,
   addToBatch,
   assertBudgetHasRate,
+  budgetAt,
+  budgetChange,
+  fixedFeeProjectIds,
+  hourlyBilling,
+  retainerOverage,
   keyAtEnd,
   keyForMove,
   createBatch,
@@ -44,6 +49,8 @@ import {
   toggle,
   BILLING_FILTERS,
   type BillingBatch,
+  type BudgetChange,
+  type BudgetTerms,
   type ChangeContext,
   type Preferences,
   type Project,
@@ -64,6 +71,7 @@ import { hotkeyActions, type HotkeyAction } from '../shared/hotkeys'
 import type { BackupService } from './backups'
 import { transaction, type Db } from './db/connection'
 import { getBatch, insertBatch, listBatches, saveBatch } from './db/batches'
+import { deleteProjectBudgets, insertBudget, listBudgets, updateBudget } from './db/budgets'
 import { getClient, insertClient, listClients, updateClient } from './db/clients'
 import { getPreferences, setPreferences } from './db/preferences'
 import { getProject, insertProject, listProjects, updateProject } from './db/projects'
@@ -157,12 +165,15 @@ const color = z.string().max(20)
 const rate = z.number().nullable()
 const budget = z
   .strictObject({
-    unit: z.enum(['minutes', 'cents']),
-    amount: z.number(),
+    capMinutes: z.number().nullable(),
+    capCents: z.number().nullable(),
     period: z.enum(['total', 'week', 'month']),
     resetDay: z.number(),
+    feeCents: z.number().nullable(),
+    overage: z.enum(['none', 'hourly']),
   })
   .nullable()
+const billingType = z.enum(['hourly', 'fixed'])
 
 const clientInput = z.strictObject({ name, color, hourlyRateCents: rate, currency: z.string() })
 const clientEdits = z.strictObject({
@@ -177,6 +188,7 @@ const projectInput = z.strictObject({
   name,
   hourlyRateCents: rate,
   billableByDefault: z.boolean(),
+  billingType: billingType.optional(),
   budget: budget.optional(),
 })
 const time = z.number().int().nonnegative()
@@ -273,6 +285,7 @@ const projectEdits = z.strictObject({
   hourlyRateCents: rate.optional(),
   billableByDefault: z.boolean().optional(),
   archived: z.boolean().optional(),
+  billingType: billingType.optional(),
   budget: budget.optional(),
 })
 
@@ -347,11 +360,39 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     return { running: getRunningSession(db) }
   }
 
+  function saveBudgetChange(change: BudgetChange): void {
+    if (change.kind === 'insert') insertBudget(db, change.budget)
+    else updateBudget(db, change.id, change.patch)
+  }
+
+  /**
+   * Which time is billed by the hour. Fixed-fee overage depends on the whole
+   * month's time, so this reads those projects' sessions in full.
+   */
+  function hourlyNow(projects: Project[], now: number, zone: string) {
+    const fixed = fixedFeeProjectIds(projects)
+    const budgets = listBudgets(db)
+    // Only retainers that bill overage need their sessions read.
+    const withOverage = [
+      ...new Set(
+        budgets.filter((b) => fixed.has(b.projectId) && retainerOverage(b)).map((b) => b.projectId),
+      ),
+    ]
+    return hourlyBilling({
+      projects,
+      budgets,
+      sessions: withOverage.length > 0 ? listProjectSessions(db, withOverage) : [],
+      now,
+      zone,
+    })
+  }
+
   /**
    * Read the running timer, decide what changes (core), and save them, all inside
    * one transaction so nothing can change in between. Then tell listeners: every
    * change is a sessions change, and a timer change if the running session differs.
    */
+
   function changeSessions(
     decide: (running: TimerState['running']) => SessionChange[],
   ): SessionChange[] {
@@ -441,15 +482,18 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
             db,
             projects.map((p) => p.id),
           )
-          for (const { id: projectId, patch } of currencyChange(
+          const changes = currencyChange(
             client,
             edits.currency,
             projects,
+            listBudgets(db),
             sessions,
             ctx(),
-          )) {
+          )
+          for (const { id: projectId, patch } of changes.projects) {
             updateProject(db, projectId, patch)
           }
+          for (const { id: budgetId, patch } of changes.budgets) updateBudget(db, budgetId, patch)
         }
         updateClient(db, clientId, clientPatch(edits, ctx()))
       })
@@ -463,12 +507,17 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
       const [input] = z.tuple([projectInput]).parse(args)
       const client = existingClient(input.clientId)
       const siblings = listProjects(db).filter((p) => p.clientId === client.id)
-      const project = newProject(input, ctx(), keyAtEnd(siblings))
-      assertBudgetHasRate(project, client)
-      insertProject(db, project)
+      const { project, budget } = newProject(input, ctx(), keyAtEnd(siblings))
+      if (budget) assertBudgetHasRate(budget, project, client)
+      transaction(db, () => {
+        insertProject(db, project)
+        if (budget) insertBudget(db, budget)
+      })
       deps.onCatalogChanged?.()
       return project
     },
+
+    listBudgets: () => listBudgets(db),
 
     /** Reorders a project among its own client's projects. */
     moveProject: (...args) => {
@@ -490,15 +539,24 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
         .parse(args)
       const project = existingProject(projectId)
       const patch = projectPatch(edits, ctx())
+      const next = { ...project, ...patch }
+      const current = budgetAt(listBudgets(db), projectId, ctx().now)
+      const change = budgetChange(projectId, next.billingType, current, edits.budget, ctx())
       // Only checked when the budget changes: a rate removed later just shows "No rate".
-      if (edits.budget !== undefined) {
-        assertBudgetHasRate({ ...project, ...patch }, existingClient(project.clientId))
+      if (change) {
+        const terms: BudgetTerms =
+          change.kind === 'insert' ? change.budget : { ...current!, ...change.patch }
+        assertBudgetHasRate(terms, next, existingClient(project.clientId))
+      }
+      const save = () => {
+        updateProject(db, projectId, patch)
+        if (change) saveBudgetChange(change)
       }
       const billable = edits.billableByDefault
       if (moveTime && billable !== undefined && billable !== project.billableByDefault) {
         // The user chose to bring the project's unbilled time along (SPEC.md §4).
         changeSessions(() => {
-          updateProject(db, projectId, patch)
+          save()
           const toConvert = projectSessionsToConvert(
             listProjectSessions(db, [projectId]),
             projectId,
@@ -507,7 +565,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           return setSessionsBillable(toConvert, billable, ctx())
         })
       } else {
-        updateProject(db, projectId, patch)
+        transaction(db, save)
       }
       deps.onCatalogChanged?.()
       return existingProject(projectId)
@@ -612,6 +670,8 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
       if (!deps.saveFile) throw new Error('Saving files is not available.')
       const projects = listProjects(db)
       const batches = listBatches(db)
+      const now = ctx().now
+      const hourly = hourlyNow(projects, now, zone)
       // Same filters as on screen (Totals), so the file matches what's shown.
       const sessions = filter
         ? filterSessions(
@@ -619,6 +679,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
             filter,
             projects,
             new Map(batches.map((b) => [b.id, b])),
+            hourly,
           )
         : listSessions(db, range)
       const csv = sessionsToCsv({
@@ -627,7 +688,8 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
         clients: listClients(db),
         batches,
         zone,
-        now: ctx().now,
+        now,
+        hourly,
       })
       const name = exportFileName(range, zone)
       // The BOM tells Excel the file is UTF-8, so names like "Café" and "€" show correctly.
@@ -884,6 +946,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           ctx(),
         )
         updateProject(db, projectId, { deletedAt: ctx().now, ...stamp() })
+        deleteProjectBudgets(db, [projectId], stamp())
         favoritesChanged = dropFavorites([projectId])
         return changes
       })
@@ -908,6 +971,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
         )
         const now = ctx().now
         for (const p of projectIds) updateProject(db, p, { deletedAt: now, ...stamp() })
+        deleteProjectBudgets(db, projectIds, stamp())
         updateClient(db, clientId, { deletedAt: now, ...stamp() })
         favoritesChanged = dropFavorites(projectIds)
         return changes

@@ -3,7 +3,9 @@
 import { format } from 'date-fns'
 import { tz } from '@date-fns/tz'
 import { billingStatus } from './billing'
+import { ALL_HOURLY, hourlyDuration, isFixedFee, type HourlyBilling } from './overage'
 import { formatClock, formatDecimalHours } from './format'
+import { ALL_TIME_RANGE } from './ranges'
 import { sessionDuration } from './time'
 import type { BillingBatch, Client, Project, Session } from './types'
 
@@ -15,6 +17,8 @@ export interface CsvInput {
   /** IANA time zone for the date/time columns. */
   zone: string
   now: number
+  /** Which time is billed by the hour, for fixed-fee projects' overage. */
+  hourly?: HourlyBilling
 }
 
 const HEADER = [
@@ -29,6 +33,7 @@ const HEADER = [
   'Billable',
   'Status',
   'Batch reference',
+  'Overage',
 ]
 
 export function sessionsToCsv(input: CsvInput): string {
@@ -36,6 +41,7 @@ export function sessionsToCsv(input: CsvInput): string {
   const clients = new Map(input.clients.map((c) => [c.id, c]))
   const batches = new Map(input.batches.map((b) => [b.id, b]))
   const opts = { in: tz(input.zone) }
+  const hourly = input.hourly ?? ALL_HOURLY
 
   const rows = input.sessions
     .filter((s) => s.deletedAt === null)
@@ -44,6 +50,10 @@ export function sessionsToCsv(input: CsvInput): string {
       const project = projects.get(s.projectId)
       const client = project && clients.get(project.clientId)
       const ms = sessionDuration(s, input.now)
+      // Fixed-fee time has no billable flag that counts; only its overage is billed.
+      const fixed = isFixedFee(s, hourly)
+      const status = billingStatus(s, batches)
+      const overageMs = fixed ? hourlyDuration(s, hourly, ALL_TIME_RANGE, input.now) : 0
       return [
         format(s.startedAt, 'yyyy-MM-dd', opts),
         format(s.startedAt, 'HH:mm:ss', opts),
@@ -53,9 +63,11 @@ export function sessionsToCsv(input: CsvInput): string {
         text(client?.name ?? ''),
         text(project?.name ?? ''),
         text(s.note),
-        s.billable ? 'yes' : 'no',
-        billingStatus(s, batches),
+        fixed ? '' : s.billable ? 'yes' : 'no',
+        // A session batched before its project became fixed-fee keeps its batch status.
+        fixed && status === 'unbilled' ? 'fixed fee' : status,
         text(s.billingBatchId ? (batches.get(s.billingBatchId)?.reference ?? '') : ''),
+        overageMs > 0 ? formatClock(overageMs) : '',
       ]
     })
 

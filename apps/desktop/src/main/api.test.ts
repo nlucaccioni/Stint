@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApiHandlers, type ApiHandlers } from './api'
-import { start } from '@stint/core'
+import { NO_BUDGET, start } from '@stint/core'
 import { openDatabase, type Db } from './db/connection'
 import { applySessionChanges } from './db/sessions'
 import { toResult } from './result'
@@ -100,7 +100,7 @@ describe('projects', () => {
 
   it('saves, edits and clears a budget', () => {
     const client = api.createClient(acme)
-    const budget = { unit: 'minutes', amount: 1200, period: 'month', resetDay: 15 } as const
+    const budget = { ...NO_BUDGET, capMinutes: 1200, period: 'month', resetDay: 15 } as const
     const project = api.createProject({
       clientId: client.id,
       name: 'Retainer',
@@ -108,27 +108,63 @@ describe('projects', () => {
       billableByDefault: true,
       budget,
     })
-    expect(project).toMatchObject({
-      budgetMinutes: 1200,
-      budgetPeriod: 'month',
-      budgetResetDay: 15,
-    })
     expect(api.listProjects()).toEqual([project])
-    const money = { unit: 'cents', amount: 500_000, period: 'total', resetDay: 1 } as const
-    expect(api.updateProject(project.id, { budget: money })).toMatchObject({
-      budgetMinutes: null,
-      budgetCents: 500_000,
-      budgetPeriod: 'total',
+    const [record] = api.listBudgets()
+    expect(record).toMatchObject({ projectId: project.id, startsAt: 0, ...budget })
+
+    const money = { ...NO_BUDGET, capCents: 500_000 }
+    api.updateProject(project.id, { budget: money })
+    // Edited in place: still one record.
+    expect(api.listBudgets()).toEqual([expect.objectContaining({ id: record!.id, ...money })])
+    api.updateProject(project.id, { budget: null })
+    expect(api.listBudgets()).toEqual([expect.objectContaining({ id: record!.id, ...NO_BUDGET })])
+  })
+
+  it('makes a project fixed-fee only with a fee, and keeps the fee if it goes back to hourly', () => {
+    const client = api.createClient(acme)
+    const project = api.createProject({
+      clientId: client.id,
+      name: 'Retainer',
+      hourlyRateCents: null,
+      billableByDefault: true,
     })
-    expect(api.updateProject(project.id, { budget: null })).toMatchObject({
-      budgetMinutes: null,
-      budgetCents: null,
+    expect(toResult(() => api.updateProject(project.id, { billingType: 'fixed' }))).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-budget' },
     })
+    const retainer = {
+      ...NO_BUDGET,
+      feeCents: 200_000,
+      period: 'month',
+      capMinutes: 600,
+      overage: 'hourly',
+    } as const
+    expect(
+      api.updateProject(project.id, { billingType: 'fixed', budget: retainer }).billingType,
+    ).toBe('fixed')
+    expect(api.updateProject(project.id, { billingType: 'hourly' }).billingType).toBe('hourly')
+    expect(api.listBudgets()).toEqual([expect.objectContaining(retainer)])
+    // Going back to fixed-fee needs nothing more: the fee is still there.
+    expect(api.updateProject(project.id, { billingType: 'fixed' }).billingType).toBe('fixed')
+  })
+
+  it('carries money caps and fees over when a client’s currency changes', () => {
+    const client = api.createClient(acme)
+    api.createProject({
+      clientId: client.id,
+      name: 'One-off',
+      hourlyRateCents: null,
+      billableByDefault: true,
+      billingType: 'fixed',
+      budget: { ...NO_BUDGET, feeCents: 150_000 },
+    })
+    api.updateClient(client.id, { currency: 'JPY' })
+    expect(api.listBudgets()[0]?.feeCents).toBe(1_500)
   })
 
   it('refuses a money budget when there is no rate', () => {
     const client = api.createClient({ ...acme, hourlyRateCents: null })
-    const money = { unit: 'cents', amount: 500_000, period: 'total', resetDay: 1 } as const
+    const money = { ...NO_BUDGET, capCents: 500_000 }
     const fields = {
       clientId: client.id,
       name: 'P',
@@ -145,9 +181,8 @@ describe('projects', () => {
       error: { code: 'invalid-budget' },
     })
     // With a project rate it's fine.
-    expect(
-      api.updateProject(project.id, { hourlyRateCents: 9000, budget: money }).budgetCents,
-    ).toBe(500_000)
+    api.updateProject(project.id, { hourlyRateCents: 9000, budget: money })
+    expect(api.listBudgets()[0]?.capCents).toBe(500_000)
   })
 
   it('refuses a project for a missing client', () => {
@@ -228,6 +263,23 @@ describe('deleting', () => {
     expect(api.listProjects().map((p) => p.name)).toEqual(['Empty'])
     expect(api.listSessions({ start: 0, end: NOW + 1 })).toEqual([])
     expect(api.getTimerState()).toEqual({ running: null })
+  })
+
+  it('soft-deletes the budgets of a deleted project or client', () => {
+    const { client, empty } = setup()
+    const capped = { ...NO_BUDGET, capMinutes: 600 }
+    api.updateProject(empty.id, { budget: capped })
+    const other = api.createProject({
+      ...projectFields,
+      clientId: client.id,
+      name: 'Other',
+      budget: capped,
+    })
+    api.deleteProject(empty.id)
+    const live = () => db.prepare('SELECT project_id FROM budgets WHERE deleted_at IS NULL').all()
+    expect(live()).toEqual([{ project_id: other.id }])
+    api.deleteClient(client.id)
+    expect(live()).toEqual([])
   })
 
   it('refuses to delete a project with billed time', () => {

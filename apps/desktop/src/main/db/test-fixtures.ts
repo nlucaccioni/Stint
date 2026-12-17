@@ -29,10 +29,7 @@ export const site: Project = {
   hourlyRateCents: null,
   billableByDefault: true,
   archived: false,
-  budgetMinutes: null,
-  budgetCents: null,
-  budgetPeriod: 'total',
-  budgetResetDay: 1,
+  billingType: 'hourly',
 }
 
 export function session(overrides: Partial<Session>): Session {

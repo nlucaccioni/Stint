@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
   ALL_TIME_RANGE,
+  hourlyBilling,
   NO_FILTER,
   resolveFilter,
   resolveRange,
@@ -57,8 +58,6 @@ const TABS: { tab: Tab; label: string }[] = [
 ]
 type Editing = { session?: Session } | null
 
-/** Every session, for the Projects tab's unbilled totals and budgets. */
-
 export function App() {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [tab, setTab] = useState<Tab>('projects')
@@ -112,6 +111,36 @@ export function App() {
   const totalsFilter = resolveFilter(storedTotalsFilter, catalog.clients, catalog.projects)
   const allSessions = useSessions(ALL_TIME_RANGE)
   const collapsedClients = useCollapsedClients()
+  // Which time is billed by the hour: retainer overage depends on everything
+  // worked earlier in the month, so it's worked out from all sessions, once.
+  // The clock only matters for a running session on a fixed-fee project: then it
+  // ticks every second, so its overage keeps up with the timer. Otherwise it's
+  // left out and the result (and every view memoized on it) stays put.
+  const runningFixed = catalog.projects.some(
+    (p) => p.id === timer.running?.projectId && p.billingType === 'fixed',
+  )
+  const liveNow = useNow(runningFixed)
+  const billingNow = runningFixed ? liveNow : 0
+  const hourly = useMemo(
+    () =>
+      hourlyBilling({
+        projects: catalog.projects,
+        budgets: catalog.budgets,
+        sessions: allSessions,
+        now: billingNow,
+        zone,
+      }),
+    [catalog.projects, catalog.budgets, allSessions, billingNow, zone],
+  )
+  const { billingRoundingMinutes, billingRoundingMode, billingRoundingScope } = prefs.preferences
+  const rounding = useMemo(
+    () => ({
+      minutes: billingRoundingMinutes,
+      mode: billingRoundingMode,
+      scope: billingRoundingScope,
+    }),
+    [billingRoundingMinutes, billingRoundingMode, billingRoundingScope],
+  )
 
   useEffect(() => {
     void api.getAppInfo().then(setInfo)
@@ -196,6 +225,7 @@ export function App() {
                     clients={catalog.clients}
                     projects={catalog.projects}
                     sessions={allSessions}
+                    budgets={catalog.budgets}
                     defaultCurrency={prefs.preferences.defaultCurrency}
                     runningProjectId={timer.running?.projectId ?? null}
                     favorites={prefs.preferences.favorites}
@@ -230,6 +260,7 @@ export function App() {
                     projects={catalog.projects}
                     clients={catalog.clients}
                     batches={billing.batches}
+                    hourly={hourly}
                     zone={zone}
                     onAdd={() => setEditing({})}
                     onEdit={(session) => setEditing({ session })}
@@ -245,6 +276,7 @@ export function App() {
                     sessions={totalsSessions}
                     projects={catalog.projects}
                     clients={catalog.clients}
+                    hourly={hourly}
                     zone={zone}
                     onExport={() =>
                       api.exportCsv(
@@ -269,11 +301,7 @@ export function App() {
                     batches={billing.batches}
                     unbilledSessions={billing.unbilledSessions}
                     billedSessions={billing.billedSessions}
-                    rounding={{
-                      minutes: prefs.preferences.billingRoundingMinutes,
-                      mode: prefs.preferences.billingRoundingMode,
-                      scope: prefs.preferences.billingRoundingScope,
-                    }}
+                    rounding={rounding}
                     zone={zone}
                     onCreateBatch={api.createBatch}
                     onUpdateBatch={api.updateBatch}
