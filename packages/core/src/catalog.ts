@@ -151,6 +151,29 @@ export function budgetChange(input: BudgetChangeInput, ctx: ChangeContext): Budg
   }
 }
 
+/**
+ * Restart Budget (SPEC.md §6 "History"): a `total` budget starts again from now,
+ * with the same terms or new ones. Earlier time stays with the previous record.
+ */
+export function restartBudget(
+  input: {
+    projectId: string
+    billingType: BillingType
+    current: Budget | null
+    terms: BudgetTerms
+  },
+  ctx: ChangeContext,
+): Budget {
+  if (!input.current || input.current.period !== 'total' || isEmptyBudget(input.current)) {
+    throw new StintError('invalid-budget', 'Only a one-off budget can be restarted.')
+  }
+  const next = validBudgetTerms(input.terms, input.billingType)
+  if (next.period !== 'total' || isEmptyBudget(next)) {
+    throw new StintError('invalid-budget', 'A restarted budget is one-off, with a cap or fee.')
+  }
+  return newBudget(input.projectId, ctx.now, next, ctx)
+}
+
 function newBudget(
   projectId: string,
   startsAt: number,

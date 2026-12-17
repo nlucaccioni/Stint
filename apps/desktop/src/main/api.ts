@@ -12,6 +12,7 @@ import {
   assertBudgetHasRate,
   budgetAt,
   budgetChange,
+  restartBudget,
   fixedFeeProjectIds,
   hourlyBilling,
   retainerOverage,
@@ -523,6 +524,24 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     },
 
     listBudgets: () => listBudgets(db),
+
+    restartBudget: (...args) => {
+      const [projectId, terms] = z.tuple([id, budget.unwrap()]).parse(args)
+      const project = existingProject(projectId)
+      const record = restartBudget(
+        {
+          projectId,
+          billingType: project.billingType,
+          current: budgetAt(listBudgets(db), projectId, ctx().now),
+          terms,
+        },
+        ctx(),
+      )
+      assertBudgetHasRate(record, project, existingClient(project.clientId))
+      insertBudget(db, record)
+      deps.onCatalogChanged?.()
+      return record
+    },
 
     /** Reorders a project among its own client's projects. */
     moveProject: (...args) => {

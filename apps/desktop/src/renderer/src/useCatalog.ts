@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type {
   Budget,
+  BudgetTerms,
   Client,
   ClientEdits,
   ClientInput,
@@ -76,6 +77,8 @@ export function useCatalog() {
     updateProject: (id: string, edits: ProjectEdits, moveTime?: boolean) =>
       mutate(api.updateProject(id, edits, moveTime)),
     moveProject: (id: string, beforeId: string | null) => mutate(api.moveProject(id, beforeId)),
+    restartBudget: (projectId: string, terms: BudgetTerms) =>
+      mutate(api.restartBudget(projectId, terms)),
     deleteClient: (id: string) => mutate(api.deleteClient(id)),
     deleteProject: (id: string) => mutate(api.deleteProject(id)),
   }

@@ -167,6 +167,28 @@ describe('projects', () => {
     expect(api.updateProject(project.id, { billingType: 'fixed' }).billingType).toBe('fixed')
   })
 
+  it('restarts a one-off budget from now, keeping the old record', () => {
+    const client = api.createClient(acme)
+    const total = { ...NO_BUDGET, capMinutes: 600 }
+    const project = api.createProject({
+      clientId: client.id,
+      name: 'Launch',
+      hourlyRateCents: null,
+      billableByDefault: true,
+      budget: total,
+    })
+    clock += 60_000
+    const record = api.restartBudget(project.id, { ...total, capMinutes: 900 })
+    expect(record).toMatchObject({ startsAt: clock, capMinutes: 900 })
+    expect(api.listBudgets().map((b) => b.capMinutes)).toEqual([600, 900])
+    // A rolling budget can't be restarted.
+    api.updateProject(project.id, { budget: { ...total, period: 'month' } })
+    expect(toResult(() => api.restartBudget(project.id, total))).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-budget' },
+    })
+  })
+
   it('carries money caps and fees over when a client’s currency changes', () => {
     const client = api.createClient(acme)
     api.createProject({

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { NO_BUDGET } from '../src/budget'
 import {
   budgetChange,
+  restartBudget,
   clientPatch,
   currencyChange,
   newClient,
@@ -258,6 +259,39 @@ describe('budgetChange', () => {
       code(() => change(budget({ capMinutes: 600 }), undefined, { billingType: 'fixed' })),
     ).toBe('invalid-budget')
     expect(change(budget({ feeCents: 5000 }), undefined, { billingType: 'fixed' })).toBeNull()
+  })
+})
+
+describe('restartBudget', () => {
+  const total = budget({ capMinutes: 600, startsAt: 5 })
+  const restart = (
+    current: Budget | null,
+    terms: BudgetTerms,
+    billingType: 'hourly' | 'fixed' = 'hourly',
+  ) => restartBudget({ projectId: 'p1', billingType, current, terms }, ctx(now))
+
+  it('starts a one-off budget again from now, with new terms', () => {
+    expect(restart(total, { ...total, capMinutes: 900 })).toMatchObject({
+      id: 'new-1',
+      projectId: 'p1',
+      startsAt: now,
+      capMinutes: 900,
+      period: 'total',
+    })
+  })
+
+  it('only restarts a one-off budget, into a one-off budget with a cap or fee', () => {
+    const monthly = budget({ capMinutes: 600, period: 'month' })
+    expect(code(() => restart(monthly, total))).toBe('invalid-budget')
+    expect(code(() => restart(null, total))).toBe('invalid-budget')
+    expect(code(() => restart(total, { ...total, period: 'month' }))).toBe('invalid-budget')
+    expect(code(() => restart(total, { ...total, capMinutes: null }))).toBe('invalid-budget')
+  })
+
+  it('keeps a fixed-fee project’s fee required', () => {
+    const fixed = budget({ feeCents: 100_000, capMinutes: 600 })
+    expect(code(() => restart(fixed, { ...fixed, feeCents: null }, 'fixed'))).toBe('invalid-budget')
+    expect(restart(fixed, { ...fixed, feeCents: 120_000 }, 'fixed').feeCents).toBe(120_000)
   })
 })
 

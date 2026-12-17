@@ -246,6 +246,7 @@ export function App() {
                     onDeleteProject={catalog.deleteProject}
                     onMoveClient={catalog.moveClient}
                     onMoveProject={catalog.moveProject}
+                    onRestartBudget={catalog.restartBudget}
                     onShowTime={(scope) => showTime(scope, { kind: 'all' })}
                   />
                 )}

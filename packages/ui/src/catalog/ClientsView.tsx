@@ -13,6 +13,7 @@ import {
   sessionDuration,
   toHoursInput,
   type Budget,
+  type BudgetTerms,
   type BudgetUsage,
   type Client,
   type ClientEdits,
@@ -44,6 +45,7 @@ import { useReorder } from './useReorder'
 import { ClientForm } from './ClientForm'
 import { ConfirmDelete, type DeleteTarget } from './ConfirmDelete'
 import { ProjectForm } from './ProjectForm'
+import { RestartBudget } from './RestartBudget'
 import { TimeStack } from './TimeStack'
 import styles from './ClientsView.module.css'
 
@@ -91,6 +93,8 @@ export interface ClientsViewProps {
   /** Reorder: put the item just before `beforeId` (null = at the end). */
   onMoveClient: (id: string, beforeId: string | null) => Promise<unknown>
   onMoveProject: (id: string, beforeId: string | null) => Promise<unknown>
+  /** Restart Budget in a project's ⋯ menu (one-off budgets). */
+  onRestartBudget: (projectId: string, terms: BudgetTerms) => Promise<unknown>
   /** "Show Time" in a ⋯ menu: the Time tab, filtered to that client or project. */
   onShowTime: (scope: ScopeFilter) => void
 }
@@ -98,6 +102,7 @@ export interface ClientsViewProps {
 type Editing =
   | { kind: 'client'; client?: Client }
   | { kind: 'project'; client: Client; project?: Project }
+  | { kind: 'restart'; client: Client; project: Project; budget: Budget }
   | null
 
 export function ClientsView(props: ClientsViewProps) {
@@ -106,7 +111,8 @@ export function ClientsView(props: ClientsViewProps) {
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const now = useNow(props.runningProjectId !== null)
+  // Budgets: a restart starts a record "now", which this page must see straight away.
+  const now = useNow(props.runningProjectId !== null, 1000, props.budgets)
 
   const summaries = projectSummaries({
     sessions: props.sessions,
@@ -199,6 +205,9 @@ export function ClientsView(props: ClientsViewProps) {
                 }
                 onAddProject={() => setEditing({ kind: 'project', client })}
                 onEditProject={(project) => setEditing({ kind: 'project', client, project })}
+                onRestartBudget={(project, budget) =>
+                  setEditing({ kind: 'restart', client, project, budget })
+                }
                 onShowProjectTime={(project) =>
                   props.onShowTime({ kind: 'project', id: project.id })
                 }
@@ -268,6 +277,15 @@ export function ClientsView(props: ClientsViewProps) {
           onClose={close}
         />
       )}
+      {editing?.kind === 'restart' && (
+        <RestartBudget
+          client={editing.client}
+          project={editing.project}
+          budget={editing.budget}
+          onRestart={(terms) => props.onRestartBudget(editing.project.id, terms)}
+          onClose={close}
+        />
+      )}
       {deleting && <ConfirmDelete target={deleting} onClose={() => setDeleting(null)} />}
     </section>
   )
@@ -291,6 +309,7 @@ interface ClientCardProps {
   onDelete: () => void
   onAddProject: () => void
   onEditProject: (project: Project) => void
+  onRestartBudget: (project: Project, budget: Budget) => void
   onShowProjectTime: (project: Project) => void
   onArchiveProject: (project: Project) => void
   onDeleteProject: (project: Project) => void
@@ -377,6 +396,7 @@ function ClientCard({ client, projects, summaries, reorder, collapsed, ...on }: 
                     reorder={projectOrder}
                     onToggleTimer={() => on.onToggleTimer(project)}
                     onEdit={() => on.onEditProject(project)}
+                    onRestartBudget={(budget) => on.onRestartBudget(project, budget)}
                     onShowTime={() => on.onShowProjectTime(project)}
                     onArchive={() => on.onArchiveProject(project)}
                     onDelete={() => on.onDeleteProject(project)}
@@ -407,11 +427,14 @@ function ProjectRow(props: {
   reorder: ReturnType<typeof useReorder>
   onToggleTimer: () => void
   onEdit: () => void
+  onRestartBudget: (budget: Budget) => void
   onShowTime: () => void
   onArchive: () => void
   onDelete: () => void
 }) {
   const { client, project, summary, running } = props
+  // A one-off budget can start again from 0 (SPEC.md §6 "History").
+  const restartable = summary?.budget?.budget.period === 'total' ? summary.budget.budget : null
   // Archived projects can't be started (but a running one can be stopped).
   const startable = !(project.archived || client.archived) || running
   const toggleLabel = `${running ? 'Stop' : 'Start'} timer for ${project.name}`
@@ -464,6 +487,9 @@ function ProjectRow(props: {
           items={[
             { label: 'Edit', onSelect: props.onEdit },
             { label: 'Show Time', onSelect: props.onShowTime },
+            ...(restartable
+              ? [{ label: 'Restart Budget…', onSelect: () => props.onRestartBudget(restartable) }]
+              : []),
             ...props.reorder.menuItems(project.id),
             { label: project.archived ? 'Unarchive' : 'Archive', onSelect: props.onArchive },
             { label: 'Delete…', onSelect: props.onDelete, danger: true },
