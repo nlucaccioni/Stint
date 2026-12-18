@@ -109,9 +109,9 @@ export function BatchDialog(props: BatchDialogProps) {
   }
 
   /**
-   * Mark Paid / Mark Unpaid finish with the batch, so they close the dialog. They
-   * save the details too, so nothing typed before the click is lost. (A function,
-   * so a bad Paid On date is reported by run like any other error.)
+   * Mark Paid / Mark Unpaid close the dialog, like Save Details. They save the
+   * details too, so nothing typed before the click is lost. (A function, so a bad
+   * Paid On date is reported by run like any other error.)
    */
   function setPaid(paidAt: () => number | null) {
     void run(async () => {
@@ -158,7 +158,10 @@ export function BatchDialog(props: BatchDialogProps) {
 
   function save(e: FormEvent) {
     e.preventDefault()
-    void run(() => props.onUpdateBatch(batch.id, details()).then(() => {}))
+    void run(async () => {
+      await props.onUpdateBatch(batch.id, details())
+      props.onClose()
+    })
   }
 
   return (
