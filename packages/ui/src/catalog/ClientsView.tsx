@@ -6,6 +6,8 @@ import { useState, type CSSProperties } from 'react'
 import {
   billedOverageEnd,
   budgetAt,
+  clippedDuration,
+  earlierTimeMerge,
   hasBudget,
   favoriteSlot,
   formatHoursMinutes,
@@ -46,6 +48,7 @@ import { useNow } from '../timer/useNow'
 import { useReorder } from './useReorder'
 import { ClientForm } from './ClientForm'
 import { ConfirmDelete, type DeleteTarget } from './ConfirmDelete'
+import { CountEarlierTime, type EarlierTime } from './CountEarlierTime'
 import { ProjectForm } from './ProjectForm'
 import { BudgetHistory } from './BudgetHistory'
 import { capText } from './budgetFormat'
@@ -99,6 +102,8 @@ export interface ClientsViewProps {
   onMoveProject: (id: string, beforeId: string | null) => Promise<unknown>
   /** Restart Budget in a project's ⋯ menu (one-off budgets). */
   onRestartBudget: (projectId: string, changes: BudgetRestart) => Promise<unknown>
+  /** Count Earlier Time in a project's ⋯ menu (one-off budgets). */
+  onCountEarlierTime: (projectId: string) => Promise<unknown>
   /** "Show Time" in a ⋯ menu: the Time tab, filtered to that client or project. */
   onShowTime: (scope: ScopeFilter) => void
 }
@@ -108,6 +113,7 @@ type Editing =
   | { kind: 'project'; client: Client; project?: Project }
   | { kind: 'restart'; client: Client; project: Project; budget: Budget }
   | { kind: 'history'; client: Client; project: Project }
+  | { kind: 'earlier'; project: Project; earlier: EarlierTime }
   | null
 
 export function ClientsView(props: ClientsViewProps) {
@@ -139,6 +145,27 @@ export function ClientsView(props: ClientsViewProps) {
       })
       .map((b) => b.projectId),
   )
+  // One-off budgets that could count time tracked before they started.
+  const earlierTimes = new Map<string, EarlierTime>()
+  for (const project of projects) {
+    const merge = earlierTimeMerge(
+      projectBudgets(props.budgets, project.id),
+      project.billingType,
+      now,
+    )
+    if (!merge) continue
+    const range = { start: merge.from, end: merge.current.startsAt }
+    let ms = 0
+    let since = Infinity
+    for (const s of props.sessions) {
+      if (s.projectId !== project.id) continue
+      const part = clippedDuration(s, range, now)
+      if (part === 0) continue
+      ms += part
+      since = Math.min(since, Math.max(s.startedAt, range.start))
+    }
+    if (ms > 0) earlierTimes.set(project.id, { ms, since, removesBudget: merge.previous !== null })
+  }
   const hasArchived = clients.some((c) => c.archived) || projects.some((p) => p.archived)
   const visibleClients = clients.filter((c) => showArchived || !c.archived)
   const close = () => setEditing(null)
@@ -227,6 +254,10 @@ export function ClientsView(props: ClientsViewProps) {
                   setEditing({ kind: 'restart', client, project, budget })
                 }
                 onShowBudgetHistory={(project) => setEditing({ kind: 'history', client, project })}
+                earlierTimes={earlierTimes}
+                onCountEarlierTime={(project, earlier) =>
+                  setEditing({ kind: 'earlier', project, earlier })
+                }
                 onShowProjectTime={(project) =>
                   props.onShowTime({ kind: 'project', id: project.id })
                 }
@@ -281,6 +312,9 @@ export function ClientsView(props: ClientsViewProps) {
           project={editing.project}
           budget={editing.project && budgetAt(props.budgets, editing.project.id, Date.now())}
           zone={props.zone}
+          trackedMs={
+            editing.project ? trackedSince(editing.project, props.sessions, props.budgets) : 0
+          }
           billedUntil={
             editing.project
               ? billedOverageEnd(
@@ -324,6 +358,14 @@ export function ClientsView(props: ClientsViewProps) {
           onClose={close}
         />
       )}
+      {editing?.kind === 'earlier' && (
+        <CountEarlierTime
+          earlier={editing.earlier}
+          zone={props.zone}
+          onConfirm={() => props.onCountEarlierTime(editing.project.id)}
+          onClose={close}
+        />
+      )}
       {deleting && <ConfirmDelete target={deleting} onClose={() => setDeleting(null)} />}
     </section>
   )
@@ -351,6 +393,9 @@ interface ClientCardProps {
   onEditProject: (project: Project) => void
   onRestartBudget: (project: Project, budget: Budget) => void
   onShowBudgetHistory: (project: Project) => void
+  /** Projects whose one-off budget can count earlier time, and how much. */
+  earlierTimes: ReadonlyMap<string, EarlierTime>
+  onCountEarlierTime: (project: Project, earlier: EarlierTime) => void
   onShowProjectTime: (project: Project) => void
   onArchiveProject: (project: Project) => void
   onDeleteProject: (project: Project) => void
@@ -451,6 +496,11 @@ function ClientCard({
                         ? () => on.onShowBudgetHistory(project)
                         : undefined
                     }
+                    onCountEarlierTime={
+                      on.earlierTimes.has(project.id)
+                        ? () => on.onCountEarlierTime(project, on.earlierTimes.get(project.id)!)
+                        : undefined
+                    }
                     onShowTime={() => on.onShowProjectTime(project)}
                     onArchive={() => on.onArchiveProject(project)}
                     onDelete={() => on.onDeleteProject(project)}
@@ -484,6 +534,8 @@ function ProjectRow(props: {
   onRestartBudget: (budget: Budget) => void
   /** Set when the project has Budget History to show. */
   onShowBudgetHistory?: () => void
+  /** Set when the project's one-off budget can count earlier time. */
+  onCountEarlierTime?: () => void
   onShowTime: () => void
   onArchive: () => void
   onDelete: () => void
@@ -548,6 +600,9 @@ function ProjectRow(props: {
               : []),
             ...(restartable
               ? [{ label: 'Restart Budget…', onSelect: () => props.onRestartBudget(restartable) }]
+              : []),
+            ...(props.onCountEarlierTime
+              ? [{ label: 'Count Earlier Time…', onSelect: props.onCountEarlierTime }]
               : []),
             ...props.reorder.menuItems(project.id),
             { label: project.archived ? 'Unarchive' : 'Archive', onSelect: props.onArchive },
@@ -675,4 +730,17 @@ function DragHandle({
 
 function rateLabel(cents: number | null, currency: string): string {
   return cents === null ? 'No Rate' : `${formatMoney(cents, currency)}/hr`
+}
+
+/** The time a project's current budget counts (all its time without one), up to now. */
+function trackedSince(
+  project: Project,
+  sessions: readonly Session[],
+  budgets: readonly Budget[],
+): number {
+  const now = Date.now()
+  const range = { start: budgetAt(budgets, project.id, now)?.startsAt ?? 0, end: now }
+  return sessions
+    .filter((s) => s.projectId === project.id)
+    .reduce((ms, s) => ms + clippedDuration(s, range, now), 0)
 }

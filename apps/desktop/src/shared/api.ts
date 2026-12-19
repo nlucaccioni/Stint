@@ -146,6 +146,11 @@ export interface StintApi {
   listBudgets(): Promise<Budget[]>
   /** Restart a one-off budget from now, with this cap and fee (SPEC.md §6 "History"). */
   restartBudget(projectId: string, changes: BudgetRestart): Promise<Budget>
+  /**
+   * Count Earlier Time (SPEC.md §6 "History"): the project's one-off budget
+   * counts from where the one-off budget before it started, which is removed.
+   */
+  countEarlierTime(projectId: string): Promise<void>
   createProject(input: ProjectInput): Promise<Project>
   /**
    * `moveTime`: when Billable changes, also change the project's unbilled time to
@@ -278,6 +283,7 @@ export const apiMethods = [
   'listProjects',
   'listBudgets',
   'restartBudget',
+  'countEarlierTime',
   'createProject',
   'updateProject',
   'moveProject',

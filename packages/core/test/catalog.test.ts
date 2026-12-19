@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { NO_BUDGET } from '../src/budget'
 import {
   budgetChange,
+  countEarlierTime,
   restartBudget,
   type BudgetRestart,
   clientPatch,
@@ -155,13 +156,18 @@ describe('budgetChange', () => {
   const change = (
     current: Budget | null,
     terms: BudgetTerms | null | undefined,
-    more: { billingType?: 'hourly' | 'fixed'; billingTypeChanged?: boolean } = {},
+    more: {
+      billingType?: 'hourly' | 'fixed'
+      billingTypeChanged?: boolean
+      countEarlierTime?: boolean
+    } = {},
   ) =>
     budgetChange(
       {
         projectId: 'p1',
         billingType: more.billingType ?? 'hourly',
         billingTypeChanged: more.billingTypeChanged ?? false,
+        countEarlierTime: more.countEarlierTime,
         current,
         terms,
         zone: 'UTC',
@@ -188,6 +194,28 @@ describe('budgetChange', () => {
     expect(
       change(null, retainer, { billingType: 'fixed', billingTypeChanged: true }),
     ).toMatchObject({ kind: 'insert', budget: { startsAt: dec1 } })
+  })
+
+  it('can count the time already tracked when switching to a one-off fee', () => {
+    const fee = { ...NO_BUDGET, feeCents: 300_000, capMinutes: 600 }
+    const switching = {
+      billingType: 'fixed',
+      billingTypeChanged: true,
+      countEarlierTime: true,
+    } as const
+    // An hours budget becomes the fee's budget, keeping its start.
+    const hours = budget({ startsAt: at(2026, 10, 3), capMinutes: 600 })
+    expect(change(hours, fee, switching)).toMatchObject({
+      kind: 'update',
+      id: 'bud1',
+      patch: { feeCents: 300_000 },
+    })
+    expect(change(null, fee, switching)).toMatchObject({ kind: 'insert', budget: { startsAt: 0 } })
+    // Not from a rolling budget: its periods aren't one budget to carry on.
+    expect(change(monthly, fee, switching)).toMatchObject({
+      kind: 'insert',
+      budget: { startsAt: today },
+    })
   })
 
   it('saves nothing when the terms are unchanged', () => {
@@ -312,6 +340,46 @@ describe('restartBudget', () => {
     const fixed = budget({ feeCents: 100_000, capMinutes: 600 })
     expect(code(() => restart(fixed, cap(600, null), 'fixed'))).toBe('invalid-budget')
     expect(restart(fixed, cap(600, 120_000), 'fixed').feeCents).toBe(120_000)
+  })
+})
+
+describe('countEarlierTime', () => {
+  const oct3 = at(2026, 10, 3)
+  const dec17 = at(2026, 12, 17)
+  const hours = budget({ id: 'hours', startsAt: oct3, capMinutes: 600 })
+  const fee = budget({ id: 'fee', startsAt: dec17, feeCents: 300_000, capMinutes: 600 })
+  const merge = (records: Budget[], billingType: 'hourly' | 'fixed' = 'fixed') =>
+    countEarlierTime(records, billingType, ctx(at(2026, 12, 18)))
+
+  it('moves the budget’s start back and removes the one-off budget before it', () => {
+    expect(merge([hours, fee])).toEqual([
+      expect.objectContaining({
+        kind: 'update',
+        id: 'fee',
+        patch: expect.objectContaining({ startsAt: oct3 }),
+      }),
+      expect.objectContaining({
+        kind: 'update',
+        id: 'hours',
+        patch: expect.objectContaining({ deletedAt: at(2026, 12, 18) }),
+      }),
+    ])
+  })
+
+  it('counts from the project’s first time when nothing came before', () => {
+    expect(merge([fee])).toEqual([
+      expect.objectContaining({ id: 'fee', patch: expect.objectContaining({ startsAt: 0 }) }),
+    ])
+  })
+
+  it('applies only to a one-off budget that follows a one-off budget or none', () => {
+    const monthly = budget({ id: 'm', startsAt: oct3, capMinutes: 600, period: 'month' })
+    const ended = budget({ id: 'e', startsAt: oct3 })
+    expect(code(() => merge([monthly, fee]))).toBe('invalid-budget')
+    expect(code(() => merge([ended, fee]))).toBe('invalid-budget')
+    expect(code(() => merge([{ ...fee, period: 'month' }]))).toBe('invalid-budget')
+    expect(code(() => merge([{ ...fee, startsAt: 0 }]))).toBe('invalid-budget')
+    expect(code(() => merge([]))).toBe('invalid-budget')
   })
 })
 

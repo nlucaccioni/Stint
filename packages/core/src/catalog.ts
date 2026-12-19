@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Creating and editing clients and projects. Each function validates, then returns
 // a complete record (new) or the fields to change (edit), stamped with sync fields.
-import { budgetTerms, hasBudget, planBudgetEdit, validBudgetTerms } from './budget'
+import {
+  budgetTerms,
+  earlierTimeMerge,
+  hasBudget,
+  planBudgetEdit,
+  validBudgetTerms,
+} from './budget'
 import { newId as defaultNewId } from './ids'
 import { keyBetween } from './order'
 import type { ChangeContext } from './changes'
@@ -31,7 +37,16 @@ export interface ProjectInput {
   budget?: BudgetTerms | null
 }
 
-export type ProjectEdits = Partial<Omit<ProjectInput, 'clientId'> & { archived: boolean }>
+export type ProjectEdits = Partial<
+  Omit<ProjectInput, 'clientId'> & {
+    archived: boolean
+    /**
+     * With a switch between hourly and fixed-fee to a one-off budget: count the
+     * time already tracked toward it (see canCountEarlierTime). Not saved itself.
+     */
+    countEarlierTime: boolean
+  }
+>
 
 const MAX_NAME = 100
 const MAX_RATE_CENTS = 100_000_000 // $1,000,000/h: anything above is a typo
@@ -109,6 +124,8 @@ export interface BudgetChangeInput {
   billingType: BillingType
   /** True when the save also switches the project between hourly and fixed-fee. */
   billingTypeChanged: boolean
+  /** With a switch to a one-off budget: count the time already tracked toward it. */
+  countEarlierTime?: boolean
   /** The project's current record (budgetAt now), if any. */
   current: Budget | null
   /** The terms being saved; null = no budget, undefined = unchanged. */
@@ -136,6 +153,7 @@ export function budgetChange(input: BudgetChangeInput, ctx: ChangeContext): Budg
     next,
     billingType: input.billingType,
     billingTypeChanged: input.billingTypeChanged,
+    countEarlierTime: input.countEarlierTime,
     billedUntil: input.billedUntil,
     now: ctx.now,
     zone: input.zone,
@@ -148,6 +166,34 @@ export function budgetChange(input: BudgetChangeInput, ctx: ChangeContext): Budg
     case 'insert':
       return { kind: 'insert', budget: newBudget(input.projectId, plan.startsAt, next, ctx) }
   }
+}
+
+/**
+ * Count Earlier Time (SPEC.md §6 "History"): the project's one-off budget counts
+ * from where the one-off budget before it started (or from the project's first
+ * time), and that earlier record is removed. `records` are the project's.
+ */
+export function countEarlierTime(
+  records: readonly Budget[],
+  billingType: BillingType,
+  ctx: ChangeContext,
+): BudgetChange[] {
+  const merge = earlierTimeMerge(records, billingType, ctx.now)
+  if (!merge) {
+    throw new StintError('invalid-budget', 'This budget can’t count earlier time.')
+  }
+  return [
+    { kind: 'update', id: merge.current.id, patch: { startsAt: merge.from, ...stamp(ctx) } },
+    ...(merge.previous
+      ? [
+          {
+            kind: 'update' as const,
+            id: merge.previous.id,
+            patch: { deletedAt: ctx.now, ...stamp(ctx) },
+          },
+        ]
+      : []),
+  ]
 }
 
 /** What Restart Budget may change: the cap, and a fixed-fee project's fee. */

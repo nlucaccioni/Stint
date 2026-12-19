@@ -261,6 +261,7 @@ export function App() {
                     onMoveClient={catalog.moveClient}
                     onMoveProject={catalog.moveProject}
                     onRestartBudget={catalog.restartBudget}
+                    onCountEarlierTime={catalog.countEarlierTime}
                     onShowTime={(scope) => showTime(scope, { kind: 'all' })}
                   />
                 )}

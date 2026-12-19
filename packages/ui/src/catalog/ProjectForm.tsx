@@ -3,6 +3,7 @@
 // lives in the project's ⋯ menu.
 import { useContext, useState, type FormEvent } from 'react'
 import {
+  canCountEarlierTime,
   formatClock,
   formatMoney,
   NO_BUDGET,
@@ -26,13 +27,14 @@ import {
 import { Button } from '../components/Button'
 import { WeekStartContext } from '../components/DateInput'
 import { Dialog } from '../components/Dialog'
-import { CheckBox, Field } from '../components/Field'
+import { CheckBox, Checkbox, Field } from '../components/Field'
 import { Select } from '../components/Select'
 import { capInput } from './budgetFormat'
 import styles from './Form.module.css'
 import { useSubmit } from './useSubmit'
 
-export type ProjectValues = Required<Omit<ProjectEdits, 'archived'>>
+export type ProjectValues = Required<Omit<ProjectEdits, 'archived' | 'countEarlierTime'>> &
+  Pick<ProjectEdits, 'countEarlierTime'>
 
 type BudgetUnit = 'minutes' | 'cents' | 'none'
 
@@ -78,6 +80,11 @@ export interface ProjectFormProps {
   /** The end of the latest month whose overage is billed (billedOverageEnd), or 0. */
   billedUntil: number
   /**
+   * Time the current budget counts (all the project's time without one): what
+   * switching billing type can carry over to a new one-off budget.
+   */
+  trackedMs?: number
+  /**
    * How much of the project's unbilled time would change to `billable` (ms). When
    * Billable is flipped and there's some, the user is asked whether to move it.
    */
@@ -93,6 +100,7 @@ export function ProjectForm({
   budget: initial = null,
   zone,
   billedUntil,
+  trackedMs = 0,
   timeToConvert,
   onSubmit,
   onClose,
@@ -138,6 +146,8 @@ export function ProjectForm({
   const billsOverage = offersOverage && overage === 'hourly'
   // Unbilled billable time that stops being billed by the hour when the project turns fixed-fee.
   const leavingMs = fixed && project?.billingType === 'hourly' ? (timeToConvert?.(false) ?? 0) : 0
+  // Switching billing type to a one-off budget can keep the time tracked so far.
+  const [countEarlier, setCountEarlier] = useState(true)
   const { saving, error, run } = useSubmit()
   // Billable was flipped and there's existing time that could follow it.
   const [confirm, setConfirm] = useState<{ values: ProjectValues; ms: number } | null>(null)
@@ -186,23 +196,32 @@ export function ProjectForm({
     }
   }
 
+  // The budget as typed, or null while the fields don't parse.
+  let next: BudgetTerms | null
+  try {
+    next = validBudgetTerms(budget(), billingType)
+  } catch {
+    next = null
+  }
+  const billingTypeChanged = !!project && billingType !== project.billingType
+  // Offer to count the time so far when a switch would start the budget from now.
+  const offersEarlier =
+    trackedMs > 0 &&
+    next !== null &&
+    canCountEarlierTime({ current: initial, next, billingType, billingTypeChanged })
+
   /**
    * When saving would start a new budget record, say from when: earlier periods
    * keep their terms (SPEC.md §6 "History"). Nothing while the fields don't parse.
    */
   function historyNote(): string | null {
-    if (!project) return null
-    let next: BudgetTerms
-    try {
-      next = validBudgetTerms(budget(), billingType)
-    } catch {
-      return null
-    }
+    if (!project || !next) return null
     const plan = planBudgetEdit({
       current: initial,
       next,
       billingType,
-      billingTypeChanged: billingType !== project.billingType,
+      billingTypeChanged,
+      countEarlierTime: offersEarlier && countEarlier,
       billedUntil,
       now: openedAt,
       zone,
@@ -235,6 +254,7 @@ export function ProjectForm({
         billableByDefault: billable,
         billingType,
         budget: budget(),
+        ...(offersEarlier ? { countEarlierTime: countEarlier } : {}),
       }
       // Billable only matters while hourly (a fixed-fee project's sessions carry no money).
       const ms =
@@ -450,6 +470,13 @@ export function ProjectForm({
           </>
         )}
 
+        {offersEarlier && (
+          <Checkbox
+            label={`Count the ${formatClock(trackedMs)} already tracked toward this budget`}
+            checked={countEarlier}
+            onChange={(e) => setCountEarlier(e.target.checked)}
+          />
+        )}
         {note && <p className={styles.note}>{note}</p>}
 
         {error && (

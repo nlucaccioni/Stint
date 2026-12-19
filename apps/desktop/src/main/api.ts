@@ -12,6 +12,7 @@ import {
   assertBudgetHasRate,
   budgetAt,
   budgetChange,
+  countEarlierTime,
   restartBudget,
   ALL_HOURLY,
   billedOverageEnd,
@@ -297,6 +298,7 @@ const projectEdits = z.strictObject({
   archived: z.boolean().optional(),
   billingType: billingType.optional(),
   budget: budget.optional(),
+  countEarlierTime: z.boolean().optional(),
 })
 
 export function createApiHandlers(deps: ApiDeps): ApiHandlers {
@@ -548,6 +550,18 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
       return record
     },
 
+    countEarlierTime: (...args) => {
+      const [projectId] = z.tuple([id]).parse(args)
+      const project = existingProject(projectId)
+      const changes = countEarlierTime(
+        projectBudgets(listBudgets(db), projectId),
+        project.billingType,
+        ctx(),
+      )
+      transaction(db, () => changes.forEach(saveBudgetChange))
+      deps.onCatalogChanged?.()
+    },
+
     /** Reorders a project among its own client's projects. */
     moveProject: (...args) => {
       const [projectId, beforeId] = z.tuple([id, id.nullable()]).parse(args)
@@ -575,6 +589,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           projectId,
           billingType: next.billingType,
           billingTypeChanged: next.billingType !== project.billingType,
+          countEarlierTime: edits.countEarlierTime,
           current,
           terms: edits.budget,
           zone: localZone(),

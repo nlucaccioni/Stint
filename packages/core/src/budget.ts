@@ -215,6 +215,11 @@ export interface BudgetEditInput {
   billingType: BillingType
   /** True when the save also switches the project between hourly and fixed-fee. */
   billingTypeChanged: boolean
+  /**
+   * With a billing type change to a one-off budget: count the time already
+   * tracked toward it, instead of starting the budget from now.
+   */
+  countEarlierTime?: boolean
   /** The end of the latest month whose overage is billed (billedOverageEnd), or 0. */
   billedUntil: number
   now: number
@@ -236,6 +241,7 @@ export function planBudgetEdit(input: BudgetEditInput): BudgetEdit {
   // Where a new record would start under these terms: the current period's start, or now.
   const periodStart = (t: BudgetTerms) =>
     t.period === 'total' ? now : budgetRange({ ...t, startsAt: 0 }, now, zone).start
+  if (keepsEarlierTime(input)) return current ? { kind: 'update' } : { kind: 'insert', startsAt: 0 }
   if (!current) {
     if (!hasBudget(next, billingType)) return { kind: 'none' }
     // A first budget covers all the project's time, unless it comes with a new
@@ -260,6 +266,49 @@ export function planBudgetEdit(input: BudgetEditInput): BudgetEdit {
 }
 
 /** True when the terms describe a retainer that charges hourly past its included hours. */
+/**
+ * True when a billing type change can count the time already tracked toward
+ * the new one-off budget (the project form offers it): the budget in effect,
+ * if any, is a one-off one too, so its start can simply stay.
+ */
+export function canCountEarlierTime(
+  input: Pick<BudgetEditInput, 'current' | 'next' | 'billingType' | 'billingTypeChanged'>,
+): boolean {
+  const { current, next } = input
+  return (
+    input.billingTypeChanged &&
+    next.period === 'total' &&
+    hasBudget(next, input.billingType) &&
+    (current === null || (current.period === 'total' && !isEmptyBudget(current)))
+  )
+}
+
+function keepsEarlierTime(input: BudgetEditInput): boolean {
+  return input.countEarlierTime === true && canCountEarlierTime(input)
+}
+
+/**
+ * Count Earlier Time (SPEC.md §6 "History"): the one-off budget in effect and
+ * where it would count from instead, the start of the one-off budget before it
+ * (removed, since its time moves to this one), or the project's first time when
+ * there's none. Null when it doesn't apply: a rolling budget, no budget, one
+ * that already covers all time, or one that follows a rolling or ended budget.
+ * `records` are the project's (projectBudgets).
+ */
+export function earlierTimeMerge(
+  records: readonly Budget[],
+  billingType: BillingType,
+  now: number,
+): { current: Budget; previous: Budget | null; from: number } | null {
+  const i = records.findLastIndex((b) => b.startsAt <= now)
+  const current = records[i]
+  if (!current || current.period !== 'total' || !hasBudget(current, billingType)) return null
+  if (current.startsAt === 0) return null
+  const previous = records[i - 1] ?? null
+  if (previous && (previous.period !== 'total' || isEmptyBudget(previous))) return null
+  return { current, previous, from: previous?.startsAt ?? 0 }
+}
+
 export function retainerOverage(terms: BudgetTerms): terms is BudgetTerms & { capMinutes: number } {
   return terms.period === 'month' && terms.capMinutes !== null && terms.overage === 'hourly'
 }

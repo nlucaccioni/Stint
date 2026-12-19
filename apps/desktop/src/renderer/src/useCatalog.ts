@@ -79,6 +79,7 @@ export function useCatalog() {
     moveProject: (id: string, beforeId: string | null) => mutate(api.moveProject(id, beforeId)),
     restartBudget: (projectId: string, changes: BudgetRestart) =>
       mutate(api.restartBudget(projectId, changes)),
+    countEarlierTime: (projectId: string) => mutate(api.countEarlierTime(projectId)),
     deleteClient: (id: string) => mutate(api.deleteClient(id)),
     deleteProject: (id: string) => mutate(api.deleteProject(id)),
   }

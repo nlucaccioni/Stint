@@ -190,6 +190,41 @@ describe('projects', () => {
     })
   })
 
+  it('counts an hours budget’s time toward a fixed fee, when switching or after', () => {
+    const client = api.createClient(acme)
+    const hours = { ...NO_BUDGET, capMinutes: 600 }
+    const fee = { ...NO_BUDGET, feeCents: 300_000, capMinutes: 600 }
+    const make = (name: string) =>
+      api.createProject({
+        clientId: client.id,
+        name,
+        hourlyRateCents: null,
+        billableByDefault: true,
+        budget: hours,
+      })
+    // Switching with the choice ticked: the hours budget becomes the fee's budget.
+    const kept = make('Kept')
+    clock += 60_000
+    api.updateProject(kept.id, { billingType: 'fixed', budget: fee, countEarlierTime: true })
+    expect(api.listBudgets().filter((b) => b.projectId === kept.id)).toEqual([
+      expect.objectContaining({ startsAt: 0, feeCents: 300_000 }),
+    ])
+    // Switched without it, then counted afterwards from the ⋯ menu.
+    const later = make('Later')
+    clock += 60_000
+    api.updateProject(later.id, { billingType: 'fixed', budget: fee })
+    expect(api.listBudgets().filter((b) => b.projectId === later.id)).toHaveLength(2)
+    api.countEarlierTime(later.id)
+    expect(api.listBudgets().filter((b) => b.projectId === later.id)).toEqual([
+      expect.objectContaining({ startsAt: 0, feeCents: 300_000 }),
+    ])
+    // Nothing left to count.
+    expect(toResult(() => api.countEarlierTime(later.id))).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-budget' },
+    })
+  })
+
   it('carries money caps and fees over when a client’s currency changes', () => {
     const client = api.createClient(acme)
     api.createProject({
