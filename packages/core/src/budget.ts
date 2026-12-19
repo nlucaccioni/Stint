@@ -265,7 +265,6 @@ export function planBudgetEdit(input: BudgetEditInput): BudgetEdit {
   return { kind: 'insert', startsAt: from }
 }
 
-/** True when the terms describe a retainer that charges hourly past its included hours. */
 /**
  * True when a billing type change can count the time already tracked toward
  * the new one-off budget (the project form offers it): the budget in effect,
@@ -308,6 +307,56 @@ export function earlierTimeMerge(
   if (previous && (previous.period !== 'total' || isEmptyBudget(previous))) return null
   return { current, previous, from: previous?.startsAt ?? 0 }
 }
+
+/** What Count Earlier Time would add to a project's one-off budget. */
+export interface EarlierTime {
+  ms: number
+  /** When the first of it was tracked. */
+  since: number
+  /** True when an earlier one-off budget is removed. */
+  removesBudget: boolean
+}
+
+/**
+ * The time Count Earlier Time would add (see earlierTimeMerge), or null when it
+ * doesn't apply or there's none. `records` and `sessions` are the project's.
+ */
+export function earlierTime(
+  records: readonly Budget[],
+  sessions: readonly Session[],
+  billingType: BillingType,
+  now: number,
+): EarlierTime | null {
+  const merge = earlierTimeMerge(records, billingType, now)
+  if (!merge) return null
+  const range = { start: merge.from, end: merge.current.startsAt }
+  let ms = 0
+  let since = Infinity
+  for (const s of sessions) {
+    const part = clippedDuration(s, range, now)
+    if (part === 0) continue
+    ms += part
+    since = Math.min(since, Math.max(s.startedAt, range.start))
+  }
+  return ms > 0 ? { ms, since, removesBudget: merge.previous !== null } : null
+}
+
+/**
+ * The time a project's current budget counts so far, all its time without one:
+ * what a billing type switch can carry over (canCountEarlierTime). `records` and
+ * `sessions` are the project's.
+ */
+export function timeInCurrentBudget(
+  records: readonly Budget[],
+  sessions: readonly Session[],
+  now: number,
+): number {
+  const start = records.findLast((b) => b.startsAt <= now)?.startsAt ?? 0
+  const range = { start, end: now }
+  return sessions.reduce((ms, s) => ms + clippedDuration(s, range, now), 0)
+}
+
+/** True when the terms describe a retainer that charges hourly past its included hours. */
 
 export function retainerOverage(terms: BudgetTerms): terms is BudgetTerms & { capMinutes: number } {
   return terms.period === 'month' && terms.capMinutes !== null && terms.overage === 'hourly'

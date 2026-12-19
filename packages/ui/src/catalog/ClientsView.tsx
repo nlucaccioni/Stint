@@ -2,12 +2,11 @@
 // The Projects tab: one card per client, with its projects, their unbilled time,
 // timers and budgets (SPEC.md §7). Receives data and callbacks as props, so
 // desktop and (later) web can both use it.
-import { useState, type CSSProperties } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import {
   billedOverageEnd,
   budgetAt,
-  clippedDuration,
-  earlierTimeMerge,
+  earlierTime,
   hasBudget,
   favoriteSlot,
   formatHoursMinutes,
@@ -16,9 +15,11 @@ import {
   projectBudgets,
   projectSummaries,
   sessionDuration,
+  timeInCurrentBudget,
   type Budget,
   type BudgetRestart,
   type BudgetUsage,
+  type EarlierTime,
   type Client,
   type ClientEdits,
   type ClientInput,
@@ -48,7 +49,7 @@ import { useNow } from '../timer/useNow'
 import { useReorder } from './useReorder'
 import { ClientForm } from './ClientForm'
 import { ConfirmDelete, type DeleteTarget } from './ConfirmDelete'
-import { CountEarlierTime, type EarlierTime } from './CountEarlierTime'
+import { CountEarlierTime } from './CountEarlierTime'
 import { ProjectForm } from './ProjectForm'
 import { BudgetHistory } from './BudgetHistory'
 import { capText } from './budgetFormat'
@@ -145,26 +146,25 @@ export function ClientsView(props: ClientsViewProps) {
       })
       .map((b) => b.projectId),
   )
+  // Each project's sessions and budget records, grouped once (the clock ticks every second).
+  const byProject = useMemo(() => {
+    const groups = new Map<string, { sessions: Session[]; budgets: Budget[] }>()
+    const of = (id: string) => {
+      let g = groups.get(id)
+      if (!g) groups.set(id, (g = { sessions: [], budgets: [] }))
+      return g
+    }
+    for (const s of props.sessions) of(s.projectId).sessions.push(s)
+    for (const p of projects) of(p.id).budgets = projectBudgets(props.budgets, p.id)
+    return groups
+  }, [props.sessions, props.budgets, projects])
+  const groupOf = (id: string) => byProject.get(id) ?? { sessions: [], budgets: [] }
   // One-off budgets that could count time tracked before they started.
   const earlierTimes = new Map<string, EarlierTime>()
   for (const project of projects) {
-    const merge = earlierTimeMerge(
-      projectBudgets(props.budgets, project.id),
-      project.billingType,
-      now,
-    )
-    if (!merge) continue
-    const range = { start: merge.from, end: merge.current.startsAt }
-    let ms = 0
-    let since = Infinity
-    for (const s of props.sessions) {
-      if (s.projectId !== project.id) continue
-      const part = clippedDuration(s, range, now)
-      if (part === 0) continue
-      ms += part
-      since = Math.min(since, Math.max(s.startedAt, range.start))
-    }
-    if (ms > 0) earlierTimes.set(project.id, { ms, since, removesBudget: merge.previous !== null })
+    const { sessions, budgets } = groupOf(project.id)
+    const earlier = earlierTime(budgets, sessions, project.billingType, now)
+    if (earlier) earlierTimes.set(project.id, earlier)
   }
   const hasArchived = clients.some((c) => c.archived) || projects.some((p) => p.archived)
   const visibleClients = clients.filter((c) => showArchived || !c.archived)
@@ -313,7 +313,13 @@ export function ClientsView(props: ClientsViewProps) {
           budget={editing.project && budgetAt(props.budgets, editing.project.id, Date.now())}
           zone={props.zone}
           trackedMs={
-            editing.project ? trackedSince(editing.project, props.sessions, props.budgets) : 0
+            editing.project
+              ? timeInCurrentBudget(
+                  groupOf(editing.project.id).budgets,
+                  groupOf(editing.project.id).sessions,
+                  now,
+                )
+              : 0
           }
           billedUntil={
             editing.project
@@ -730,17 +736,4 @@ function DragHandle({
 
 function rateLabel(cents: number | null, currency: string): string {
   return cents === null ? 'No Rate' : `${formatMoney(cents, currency)}/hr`
-}
-
-/** The time a project's current budget counts (all its time without one), up to now. */
-function trackedSince(
-  project: Project,
-  sessions: readonly Session[],
-  budgets: readonly Budget[],
-): number {
-  const now = Date.now()
-  const range = { start: budgetAt(budgets, project.id, now)?.startsAt ?? 0, end: now }
-  return sessions
-    .filter((s) => s.projectId === project.id)
-    .reduce((ms, s) => ms + clippedDuration(s, range, now), 0)
 }

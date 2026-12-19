@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
 import {
+  earlierTime,
+  timeInCurrentBudget,
   NO_BUDGET,
   assertBudgetHasRate,
   budgetAt,
@@ -542,5 +544,42 @@ describe('ISO weekdays', () => {
     expect(isoToWeekStartDay(7)).toBe(0)
     expect(weekStartDayToIso(0)).toBe(7)
     expect(weekStartDayToIso(6)).toBe(6)
+  })
+})
+
+describe('earlierTime and timeInCurrentBudget', () => {
+  const oct3 = at(2026, 10, 3)
+  const dec17 = at(2026, 12, 17)
+  const now = at(2026, 12, 18)
+  const hours = budget({ id: 'hours', startsAt: oct3, capMinutes: 600 })
+  const fee = budget({ id: 'fee', startsAt: dec17, feeCents: 300_000, capMinutes: 600 })
+  const sessions = [
+    // Before any budget, inside the earlier one, across the switch, and after it.
+    session({ id: 'a', startedAt: at(2026, 9, 1, 9), endedAt: at(2026, 9, 1, 11) }),
+    session({ id: 'b', startedAt: at(2026, 10, 5, 9), endedAt: at(2026, 10, 5, 12) }),
+    session({ id: 'c', startedAt: at(2026, 12, 16, 23), endedAt: at(2026, 12, 17, 1) }),
+    session({ id: 'd', startedAt: at(2026, 12, 17, 9), endedAt: at(2026, 12, 17, 10) }),
+  ]
+
+  it('counts the time in the earlier one-off budget, and when it starts', () => {
+    expect(earlierTime([hours, fee], sessions, 'fixed', now)).toEqual({
+      ms: 4 * HOUR,
+      since: at(2026, 10, 5, 9),
+      removesBudget: true,
+    })
+  })
+
+  it('counts all earlier time when nothing came before, and nothing when there is none', () => {
+    expect(earlierTime([fee], sessions, 'fixed', now)).toMatchObject({
+      ms: 6 * HOUR,
+      since: at(2026, 9, 1, 9),
+      removesBudget: false,
+    })
+    expect(earlierTime([fee], sessions.slice(3), 'fixed', now)).toBeNull()
+  })
+
+  it('measures the current budget so far, or all time without one', () => {
+    expect(timeInCurrentBudget([hours, fee], sessions, now)).toBe(2 * HOUR)
+    expect(timeInCurrentBudget([], sessions, now)).toBe(8 * HOUR)
   })
 })

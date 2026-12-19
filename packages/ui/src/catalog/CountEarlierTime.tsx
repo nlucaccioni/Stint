@@ -2,20 +2,12 @@
 // Count Earlier Time, from a project's ⋯ menu (SPEC.md §6 "History"): a one-off
 // budget counts the time tracked before it started, toward the one-off budget
 // before it, and that earlier budget is removed.
-import { formatClock } from '@stint/core'
+import { formatClock, type EarlierTime } from '@stint/core'
+import { formatDay } from '../billing/format'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import styles from './Form.module.css'
 import { useSubmit } from './useSubmit'
-
-/** The time a project's budget would take on. */
-export interface EarlierTime {
-  ms: number
-  /** When the first of it was tracked. */
-  since: number
-  /** True when an earlier one-off budget is removed. */
-  removesBudget: boolean
-}
 
 export interface CountEarlierTimeProps {
   earlier: EarlierTime
@@ -26,12 +18,7 @@ export interface CountEarlierTimeProps {
 
 export function CountEarlierTime({ earlier, zone, onConfirm, onClose }: CountEarlierTimeProps) {
   const { saving, error, run } = useSubmit()
-  const since = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: zone,
-  }).format(earlier.since)
+  const since = formatDay(earlier.since, zone)
 
   return (
     <Dialog title="Count Earlier Time?" onClose={onClose}>

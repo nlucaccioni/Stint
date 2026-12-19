@@ -182,18 +182,17 @@ export function countEarlierTime(
   if (!merge) {
     throw new StintError('invalid-budget', 'This budget can’t count earlier time.')
   }
-  return [
+  const changes: BudgetChange[] = [
     { kind: 'update', id: merge.current.id, patch: { startsAt: merge.from, ...stamp(ctx) } },
-    ...(merge.previous
-      ? [
-          {
-            kind: 'update' as const,
-            id: merge.previous.id,
-            patch: { deletedAt: ctx.now, ...stamp(ctx) },
-          },
-        ]
-      : []),
   ]
+  if (merge.previous) {
+    changes.push({
+      kind: 'update',
+      id: merge.previous.id,
+      patch: { deletedAt: ctx.now, ...stamp(ctx) },
+    })
+  }
+  return changes
 }
 
 /** What Restart Budget may change: the cap, and a fixed-fee project's fee. */
