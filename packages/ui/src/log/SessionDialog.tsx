@@ -3,6 +3,7 @@
 // billable. Also split and delete. Warns (but allows) overlapping time.
 import { useEffect, useState, type FormEvent } from 'react'
 import {
+  canTakeTime,
   changedTimes,
   dayRange,
   formatClock,
@@ -164,7 +165,12 @@ function EditableSession(props: SessionDialogProps) {
   const start = session ? toLocalParts(session.startedAt, zone) : null
   const end = session?.endedAt != null ? toLocalParts(session.endedAt, zone) : null
 
-  const startable = projects.filter((p) => !p.archived || p.id === session?.projectId)
+  // Projects that can take time, and the one this time is already on.
+  const clientById = new Map(clients.map((c) => [c.id, c]))
+  const startable = projects.filter((p) => {
+    const client = clientById.get(p.clientId)
+    return p.id === session?.projectId || (client && canTakeTime(p, client))
+  })
   const [projectId, setProjectId] = useState(
     session?.projectId ?? startable.find((p) => p.id === props.defaultProjectId)?.id ?? '',
   )
