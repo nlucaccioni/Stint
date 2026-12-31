@@ -30,8 +30,8 @@ import { Dialog } from '../components/Dialog'
 import { CheckBox, Checkbox, Field } from '../components/Field'
 import { Select } from '../components/Select'
 import { capInput } from './budgetFormat'
-import styles from './Form.module.css'
-import { useSubmit } from './useSubmit'
+import styles from '../components/Form.module.css'
+import { useSubmit } from '../components/useSubmit'
 
 export type ProjectValues = Required<Omit<ProjectEdits, 'archived' | 'countEarlierTime'>> &
   Pick<ProjectEdits, 'countEarlierTime'>

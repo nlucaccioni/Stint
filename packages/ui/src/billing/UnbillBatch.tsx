@@ -3,8 +3,8 @@
 // question asked inside it could open out of sight.
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
-import formStyles from '../catalog/Form.module.css'
-import { useSubmit } from '../catalog/useSubmit'
+import formStyles from '../components/Form.module.css'
+import { useSubmit } from '../components/useSubmit'
 
 export interface UnbillBatchProps {
   /** How many sessions the batch releases. */

@@ -6,7 +6,7 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { Select, type SelectOption } from '../components/Select'
-import styles from '../catalog/Form.module.css'
+import styles from '../components/Form.module.css'
 
 const sessionCount = (n: number) => `${n} ${n === 1 ? 'Session' : 'Sessions'}`
 

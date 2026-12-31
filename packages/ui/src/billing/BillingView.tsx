@@ -22,7 +22,7 @@ import {
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import tableStyles from '../components/Table.module.css'
-import { useNow } from '../timer/useNow'
+import { useNow } from '../components/useNow'
 import { BatchDialog, type BatchDialogActions } from './BatchDialog'
 import { CreateBatchDialog, type BillTarget, type NewBatchValues } from './CreateBatchDialog'
 import { amountLabel, formatDay } from './format'

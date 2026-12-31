@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useState } from 'react'
 import { Button } from '../components/Button'
-import styles from './Form.module.css'
+import styles from '../components/Form.module.css'
 
 export interface Deletion {
   /** False when the item has recorded time. */

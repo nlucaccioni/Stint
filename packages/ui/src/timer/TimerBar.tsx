@@ -5,7 +5,7 @@ import { formatClock, type Client, type Project, type Session } from '@stint/cor
 import { IconButton } from '../components/IconButton'
 import { Timer } from 'lucide-react'
 import { StopAtDialog } from './StopAtDialog'
-import { useNow } from './useNow'
+import { useNow } from '../components/useNow'
 import styles from './TimerBar.module.css'
 
 export interface TimerBarProps {

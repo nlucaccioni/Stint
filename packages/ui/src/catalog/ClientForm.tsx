@@ -13,8 +13,8 @@ import { ColorPicker } from '../components/ColorPicker'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { Select } from '../components/Select'
-import styles from './Form.module.css'
-import { useSubmit } from './useSubmit'
+import styles from '../components/Form.module.css'
+import { useSubmit } from '../components/useSubmit'
 
 const COMMON_CURRENCIES = [
   'USD',

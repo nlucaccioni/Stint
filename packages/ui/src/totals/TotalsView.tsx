@@ -29,7 +29,7 @@ import { Card } from '../components/Card'
 import tableStyles from '../components/Table.module.css'
 import { DateRangePicker } from '../components/DateRangePicker'
 import { SessionFilterSelects } from '../components/SessionFilterSelects'
-import { useNow } from '../timer/useNow'
+import { useNow } from '../components/useNow'
 import styles from './TotalsView.module.css'
 
 const PRESETS: { preset: RangePreset; label: string }[] = [

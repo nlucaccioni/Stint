@@ -5,8 +5,8 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { DateTimeInput } from '../components/TimeInput'
-import styles from '../catalog/Form.module.css'
-import { useSubmit } from '../catalog/useSubmit'
+import styles from '../components/Form.module.css'
+import { useSubmit } from '../components/useSubmit'
 
 export interface StopAtDialogProps {
   startedAt: number

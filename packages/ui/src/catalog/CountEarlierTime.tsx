@@ -6,8 +6,8 @@ import { formatClock, type EarlierTime } from '@stint/core'
 import { formatDay } from '../billing/format'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
-import styles from './Form.module.css'
-import { useSubmit } from './useSubmit'
+import styles from '../components/Form.module.css'
+import { useSubmit } from '../components/useSubmit'
 
 export interface CountEarlierTimeProps {
   earlier: EarlierTime

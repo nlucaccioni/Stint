@@ -12,7 +12,7 @@ import { Field } from '../components/Field'
 import { SavedNote, useSavedFlash } from '../components/SavedNote'
 import { Select } from '../components/Select'
 import { RoundingFields } from '../billing/RoundingFields'
-import formStyles from '../catalog/Form.module.css'
+import formStyles from '../components/Form.module.css'
 import styles from './SettingsView.module.css'
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'CHF', 'SEK', 'NOK', 'DKK', 'JPY']

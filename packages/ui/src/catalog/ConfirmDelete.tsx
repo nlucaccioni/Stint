@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { formatClock } from '@stint/core'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
-import styles from './Form.module.css'
+import styles from '../components/Form.module.css'
 
 export interface DeleteTarget {
   kind: 'client' | 'project'

@@ -16,8 +16,8 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { capInput } from './budgetFormat'
-import styles from './Form.module.css'
-import { useSubmit } from './useSubmit'
+import styles from '../components/Form.module.css'
+import { useSubmit } from '../components/useSubmit'
 
 export interface RestartBudgetProps {
   client: Client

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { formatClock, toLocalParts, type IdleChoice } from '@stint/core'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
-import formStyles from '../catalog/Form.module.css'
+import formStyles from '../components/Form.module.css'
 import styles from './IdleDialog.module.css'
 
 export interface IdleDialogProps {

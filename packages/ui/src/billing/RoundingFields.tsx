@@ -4,7 +4,7 @@
 import { ROUNDING_STEPS, type Rounding, type RoundingMode, type RoundingScope } from '@stint/core'
 import { Field } from '../components/Field'
 import { Select } from '../components/Select'
-import formStyles from '../catalog/Form.module.css'
+import formStyles from '../components/Form.module.css'
 import styles from './BillingView.module.css'
 
 const SCOPE_HINTS: Record<RoundingScope, string> = {

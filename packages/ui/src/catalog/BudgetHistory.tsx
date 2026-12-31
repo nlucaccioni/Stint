@@ -16,7 +16,7 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Tag } from '../components/Tag'
 import { capText, overageText } from './budgetFormat'
-import formStyles from './Form.module.css'
+import formStyles from '../components/Form.module.css'
 import styles from './BudgetHistory.module.css'
 
 export interface BudgetHistoryProps extends Omit<BudgetUsageInput, 'now'> {
