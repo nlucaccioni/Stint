@@ -26,7 +26,7 @@ import { DateInput } from '../components/DateInput'
 import { Checkbox, Field } from '../components/Field'
 import { Select } from '../components/Select'
 import { DateTimeInput, TimeInput } from '../components/TimeInput'
-import { DeleteAction } from '../catalog/DeleteAction'
+import { InlineConfirm } from '../components/InlineConfirm'
 import { ErrorNote } from '../components/ErrorNote'
 import formStyles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
@@ -123,15 +123,10 @@ function LockedSession(props: SessionDialogProps & { session: Session }) {
             </>
           )}
         </dl>
-        <DeleteAction
-          kind="session"
-          onError={setError}
+        <InlineConfirm
           label="Unlock to Edit…"
-          confirmLabel="Unlock"
-          warning=""
-          deletion={{
-            allowed: true,
-            question: s.billedOverage
+          question={
+            s.billedOverage
               ? overageUnlockNote({
                   session: s,
                   batchSessions: props.batchSessions,
@@ -140,12 +135,14 @@ function LockedSession(props: SessionDialogProps & { session: Session }) {
                   zone,
                   now: openedAt,
                 })
-              : 'Remove this session from its batch?',
-            onDelete: async () => {
-              await props.onUnlock(s.id)
-              props.onClose()
-            },
+              : 'Remove this session from its batch?'
+          }
+          confirmLabel="Unlock"
+          onConfirm={async () => {
+            await props.onUnlock(s.id)
+            props.onClose()
           }}
+          onError={setError}
         />
         <ErrorNote message={error} />
         <div className={formStyles.actions}>
@@ -364,17 +361,15 @@ function EditableSession(props: SessionDialogProps) {
             <Button size="sm" onClick={() => setSplitting(true)}>
               Split…
             </Button>
-            <DeleteAction
-              kind="session"
-              onError={setError}
-              deletion={{
-                allowed: true,
-                question: 'Delete this time entry?',
-                onDelete: async () => {
-                  await props.onDelete(session.id)
-                  props.onClose()
-                },
+            <InlineConfirm
+              label="Delete Session…"
+              question="Delete this time entry? This can't be undone."
+              confirmLabel="Delete"
+              onConfirm={async () => {
+                await props.onDelete(session.id)
+                props.onClose()
               }}
+              onError={setError}
             />
           </div>
         )}

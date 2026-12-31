@@ -126,7 +126,6 @@ export function ClientsView(props: ClientsViewProps) {
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // Budgets: a restart starts a record "now", which this page must see straight away.
   // Every second while a timer runs, else every minute (budget periods roll over at
   // midnight). Budgets: a restart starts a record "now", which must show straight away.
   const now = useNow(true, props.runningProjectId !== null ? 1000 : 60_000, props.budgets)

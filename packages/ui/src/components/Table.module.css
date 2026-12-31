@@ -45,10 +45,6 @@
   text-align: right;
 }
 
-.muted {
-  color: var(--color-text-muted);
-}
-
 /* A narrow column of buttons at the end of a row. */
 .table .actions {
   width: 1%;
