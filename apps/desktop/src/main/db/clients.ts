@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Client } from '@stint/core'
 import type { Db } from './connection'
-import { fromRow, getById, insertRow, selectList, updateRow } from './table'
+import { getById, insertRow, selectRows, updateRow } from './table'
 import { clientsTable as t } from './tables'
 
 /** All non-deleted clients, including archived ones, in the user's order. */
 export function listClients(db: Db): Client[] {
-  return db
-    .prepare(`SELECT ${selectList(t)} FROM clients WHERE deleted_at IS NULL ORDER BY sort_key, id`)
-    .all()
-    .map((row) => fromRow(t, row))
+  return selectRows(db, t, `WHERE deleted_at IS NULL ORDER BY sort_key, id`)
 }
 
 export const getClient = (db: Db, id: string) => getById(db, t, id)

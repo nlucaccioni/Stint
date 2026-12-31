@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Project } from '@stint/core'
 import type { Db } from './connection'
-import { fromRow, getById, insertRow, selectList, updateRow } from './table'
+import { getById, insertRow, selectRows, updateRow } from './table'
 import { projectsTable as t } from './tables'
 
-/** All non-deleted projects, including archived ones, by name. */
+/** All non-deleted projects, including archived ones, in the user's order. */
 export function listProjects(db: Db): Project[] {
-  return db
-    .prepare(`SELECT ${selectList(t)} FROM projects WHERE deleted_at IS NULL ORDER BY sort_key, id`)
-    .all()
-    .map((row) => fromRow(t, row))
+  return selectRows(db, t, `WHERE deleted_at IS NULL ORDER BY sort_key, id`)
 }
 
 export const getProject = (db: Db, id: string) => getById(db, t, id)

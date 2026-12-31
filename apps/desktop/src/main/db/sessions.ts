@@ -1,55 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Session, SessionChange, TimeRange } from '@stint/core'
 import type { Db } from './connection'
-import { fromRow, getById, insertRow, selectList, updateRow } from './table'
+import { getById, insertRow, selectRows, updateRow } from './table'
 import { sessionsTable as t } from './tables'
 
 export const getSession = (db: Db, id: string) => getById(db, t, id)
 
 /** Every unbilled, billable, finished session (candidates for billing), oldest first. */
 export function listUnbilledSessions(db: Db): Session[] {
-  return db
-    .prepare(
-      `SELECT ${selectList(t)} FROM sessions
-       WHERE deleted_at IS NULL AND billing_batch_id IS NULL AND billable = 1 AND ended_at IS NOT NULL
+  return selectRows(
+    db,
+    t,
+    `WHERE deleted_at IS NULL AND billing_batch_id IS NULL AND billable = 1 AND ended_at IS NOT NULL
        ORDER BY started_at`,
-    )
-    .all()
-    .map((row) => fromRow(t, row))
+  )
 }
 
 /** Every session in any billing batch (for batch summaries), oldest first. */
 export function listBilledSessions(db: Db): Session[] {
-  return db
-    .prepare(
-      `SELECT ${selectList(t)} FROM sessions
-       WHERE deleted_at IS NULL AND billing_batch_id IS NOT NULL ORDER BY started_at`,
-    )
-    .all()
-    .map((row) => fromRow(t, row))
+  return selectRows(
+    db,
+    t,
+    `WHERE deleted_at IS NULL AND billing_batch_id IS NOT NULL ORDER BY started_at`,
+  )
 }
 
 /** Every live session of the given projects. */
 export function listProjectSessions(db: Db, projectIds: readonly string[]): Session[] {
   if (projectIds.length === 0) return []
-  return db
-    .prepare(
-      `SELECT ${selectList(t)} FROM sessions
-       WHERE deleted_at IS NULL AND project_id IN (${projectIds.map(() => '?').join(', ')})`,
-    )
-    .all(...projectIds)
-    .map((row) => fromRow(t, row))
+  return selectRows(
+    db,
+    t,
+    `WHERE deleted_at IS NULL AND project_id IN (${projectIds.map(() => '?').join(', ')})`,
+    ...projectIds,
+  )
 }
 
 /** The sessions in one billing batch, oldest first. */
 export function listBatchSessions(db: Db, batchId: string): Session[] {
-  return db
-    .prepare(
-      `SELECT ${selectList(t)} FROM sessions
-       WHERE deleted_at IS NULL AND billing_batch_id = ? ORDER BY started_at`,
-    )
-    .all(batchId)
-    .map((row) => fromRow(t, row))
+  return selectRows(
+    db,
+    t,
+    `WHERE deleted_at IS NULL AND billing_batch_id = ? ORDER BY started_at`,
+    batchId,
+  )
 }
 
 /** Projects with the most recently started time, newest first. */
@@ -73,24 +67,21 @@ export function projectIdsWithTime(db: Db): string[] {
 
 /** The running timer, if any. The database guarantees there is at most one. */
 export function getRunningSession(db: Db): Session | null {
-  const row = db
-    .prepare(`SELECT ${selectList(t)} FROM sessions WHERE ended_at IS NULL AND deleted_at IS NULL`)
-    .get()
-  return row ? fromRow(t, row) : null
+  return selectRows(db, t, 'WHERE ended_at IS NULL AND deleted_at IS NULL')[0] ?? null
 }
 
 /** Non-deleted sessions overlapping `range` (including a running one), oldest first. */
 export function listSessions(db: Db, range: TimeRange): Session[] {
-  return db
-    .prepare(
-      `SELECT ${selectList(t)} FROM sessions
-       WHERE deleted_at IS NULL
+  return selectRows(
+    db,
+    t,
+    `WHERE deleted_at IS NULL
          AND started_at < ?
          AND (ended_at IS NULL OR ended_at > ?)
        ORDER BY started_at`,
-    )
-    .all(range.end, range.start)
-    .map((row) => fromRow(t, row))
+    range.end,
+    range.start,
+  )
 }
 
 /**

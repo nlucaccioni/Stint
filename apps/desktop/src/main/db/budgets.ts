@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Budget } from '@stint/core'
 import type { Db } from './connection'
-import { fromRow, insertRow, selectList, updateRow } from './table'
+import { insertRow, selectRows, updateRow } from './table'
 import { budgetsTable as t } from './tables'
 
 /** Budget records of projects that haven't been deleted, oldest first. */
 export function listBudgets(db: Db): Budget[] {
-  return db
-    .prepare(
-      `SELECT ${selectList(t)} FROM budgets
-       WHERE deleted_at IS NULL
+  return selectRows(
+    db,
+    t,
+    `WHERE deleted_at IS NULL
          AND project_id IN (SELECT id FROM projects WHERE deleted_at IS NULL)
        ORDER BY starts_at, created_at, id`,
-    )
-    .all()
-    .map((row) => fromRow(t, row))
+  )
 }
 
 export const insertBudget = (db: Db, budget: Budget) => insertRow(db, t, budget)

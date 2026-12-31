@@ -18,11 +18,11 @@ export function defineTable<T>(def: TableDef<T>): TableDef<T> {
   return def
 }
 
-export function selectList<T>(def: TableDef<T>): string {
+function selectList<T>(def: TableDef<T>): string {
   return Object.values<string>(def.columns).join(', ')
 }
 
-export function fromRow<T>(def: TableDef<T>, row: Record<string, unknown>): T {
+function fromRow<T>(def: TableDef<T>, row: Record<string, unknown>): T {
   const out: Record<string, unknown> = {}
   for (const [field, column] of Object.entries<string>(def.columns)) {
     const value = row[column]
@@ -43,6 +43,19 @@ export function insertRow<T>(db: Db, def: TableDef<T>, record: T): void {
   db.prepare(sql).run(...fields.map((f) => toValue(def, f, record[f])))
 }
 
+/** Every row matching `clauses`: the SQL after the table's name (WHERE, ORDER BY). */
+export function selectRows<T>(
+  db: Db,
+  def: TableDef<T>,
+  clauses: string,
+  ...params: SQLInputValue[]
+): T[] {
+  return db
+    .prepare(`SELECT ${selectList(def)} FROM ${def.name} ${clauses}`)
+    .all(...params)
+    .map((row) => fromRow(def, row))
+}
+
 /** Update the given fields of one row. Throws if the row doesn't exist. */
 export function updateRow<T>(db: Db, def: TableDef<T>, id: string, patch: Partial<T>): void {
   const fields = (Object.keys(patch) as (keyof T)[]).filter(
@@ -57,6 +70,5 @@ export function updateRow<T>(db: Db, def: TableDef<T>, id: string, patch: Partia
 }
 
 export function getById<T>(db: Db, def: TableDef<T>, id: string): T | null {
-  const row = db.prepare(`SELECT ${selectList(def)} FROM ${def.name} WHERE id = ?`).get(id)
-  return row ? fromRow(def, row) : null
+  return selectRows(db, def, 'WHERE id = ?', id)[0] ?? null
 }
