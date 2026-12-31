@@ -2,6 +2,7 @@
 // Builds the Local API's `state` and `projects` messages from the database.
 // Totals are derived from sessions each time (never stored), using core's math.
 import {
+  canTakeTime,
   fixedFeeProjectIds,
   ALL_TIME_RANGE,
   computeTotals,
@@ -83,20 +84,18 @@ export function buildState(db: Db, now: number, zone: string): StateMessage {
 
 /** Active projects of active clients, in the user's order (clients, then projects). */
 export function buildProjects(db: Db): ProjectsMessage {
-  const projects = listProjects(db).filter((p) => !p.archived)
-  const list = listClients(db)
-    .filter((c) => !c.archived)
-    .flatMap((client) =>
-      projects
-        .filter((p) => p.clientId === client.id)
-        .map((p) => ({
-          id: p.id,
-          clientId: client.id,
-          name: p.name,
-          clientName: client.name,
-          color: client.color,
-        })),
-    )
+  const projects = listProjects(db)
+  const list = listClients(db).flatMap((client) =>
+    projects
+      .filter((p) => p.clientId === client.id && canTakeTime(p, client))
+      .map((p) => ({
+        id: p.id,
+        clientId: client.id,
+        name: p.name,
+        clientName: client.name,
+        color: client.color,
+      })),
+  )
   return { type: 'projects', list }
 }
 

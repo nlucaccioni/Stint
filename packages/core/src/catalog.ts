@@ -48,6 +48,17 @@ export type ProjectEdits = Partial<
   }
 >
 
+/**
+ * True when time can be tracked on the project: neither it nor its client is
+ * archived. (A timer already running on it can still be stopped.)
+ */
+export function canTakeTime(
+  project: Pick<Project, 'archived'>,
+  client: Pick<Client, 'archived'>,
+): boolean {
+  return !project.archived && !client.archived
+}
+
 const MAX_NAME = 100
 const MAX_RATE_CENTS = 100_000_000 // $1,000,000/h: anything above is a typo
 

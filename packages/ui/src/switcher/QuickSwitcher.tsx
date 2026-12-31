@@ -3,7 +3,14 @@
 // (or switch to it, or stop it if it's already running).
 import { useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Search, Square, Star } from 'lucide-react'
-import { favoriteSlot, fuzzySearch, type Client, type Project, type Session } from '@stint/core'
+import {
+  canTakeTime,
+  favoriteSlot,
+  fuzzySearch,
+  type Client,
+  type Project,
+  type Session,
+} from '@stint/core'
 import styles from './QuickSwitcher.module.css'
 
 export interface QuickSwitcherProps {
@@ -36,7 +43,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
     const rows: Row[] = []
     for (const p of projects) {
       const client = clientById.get(p.clientId)
-      if (!client || p.archived || client.archived) continue
+      if (!client || !canTakeTime(p, client)) continue
       rows.push({
         kind: 'project',
         id: p.id,

@@ -23,6 +23,7 @@ import {
   editBatch,
   unbillBatch,
   unlockSession,
+  canTakeTime,
   clientPatch,
   createManualSession,
   currencyChange,
@@ -438,8 +439,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
 
   /** Archived projects (or projects of archived clients) can't be started. */
   function assertStartable(project: Project): void {
-    const client = existingClient(project.clientId)
-    if (project.archived || client.archived) {
+    if (!canTakeTime(project, existingClient(project.clientId))) {
       throw new StintError('archived', 'Unarchive this project to track time on it.')
     }
   }

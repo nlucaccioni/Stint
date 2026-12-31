@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { NO_BUDGET } from '../src/budget'
 import {
   budgetChange,
+  canTakeTime,
   countEarlierTime,
   restartBudget,
   type BudgetRestart,
@@ -16,6 +17,15 @@ import { at, budget, ctx, project, session } from './fixtures'
 import type { Budget, BudgetTerms } from '../src/types'
 
 const now = 1_000
+
+describe('canTakeTime', () => {
+  it('needs the project and its client to be unarchived', () => {
+    const [active, archived] = [{ archived: false }, { archived: true }]
+    expect(canTakeTime(active, active)).toBe(true)
+    expect(canTakeTime(archived, active)).toBe(false)
+    expect(canTakeTime(active, archived)).toBe(false)
+  })
+})
 
 function code(fn: () => unknown): string | undefined {
   try {

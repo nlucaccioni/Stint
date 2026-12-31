@@ -4,6 +4,7 @@
 // desktop and (later) web can both use it.
 import { useMemo, useState, type CSSProperties } from 'react'
 import {
+  canTakeTime,
   billedOverageEnd,
   budgetAt,
   earlierTime,
@@ -550,7 +551,7 @@ function ProjectRow(props: {
   // A one-off budget can start again from 0 (SPEC.md §6 "History").
   const restartable = summary?.budget?.budget.period === 'total' ? summary.budget.budget : null
   // Archived projects can't be started (but a running one can be stopped).
-  const startable = !(project.archived || client.archived) || running
+  const startable = canTakeTime(project, client) || running
   const toggleLabel = `${running ? 'Stop' : 'Start'} timer for ${project.name}`
   const fixed = project.billingType === 'fixed'
   const fee = fixed ? summary?.budget?.budget : undefined

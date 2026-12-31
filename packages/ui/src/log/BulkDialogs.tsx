@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Time tab's dialogs for ticked sessions: Move to Project… and Delete.
 import { useState } from 'react'
-import { formatClock, type Client, type Project } from '@stint/core'
+import { canTakeTime, formatClock, type Client, type Project } from '@stint/core'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
@@ -24,14 +24,11 @@ export function BulkMove(
     onMove: (projectId: string) => void
   },
 ) {
-  // Only projects that can take time: not archived, and not under an archived client.
-  const options: SelectOption<string>[] = props.clients
-    .filter((c) => !c.archived)
-    .flatMap((c) =>
-      props.projects
-        .filter((p) => p.clientId === c.id && !p.archived)
-        .map((p) => ({ value: p.id, label: p.name, group: c.name })),
-    )
+  const options: SelectOption<string>[] = props.clients.flatMap((c) =>
+    props.projects
+      .filter((p) => p.clientId === c.id && canTakeTime(p, c))
+      .map((p) => ({ value: p.id, label: p.name, group: c.name })),
+  )
   const [projectId, setProjectId] = useState(options[0]?.value ?? '')
 
   return (

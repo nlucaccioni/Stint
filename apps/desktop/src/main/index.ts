@@ -16,7 +16,7 @@ import {
   session,
   shell,
 } from 'electron'
-import { formatClock, stopLeftover } from '@stint/core'
+import { canTakeTime, formatClock, stopLeftover } from '@stint/core'
 import {
   eventChannel,
   type AppInfo,
@@ -271,7 +271,7 @@ function trayModel(database: Db, hotkeys: HotkeyService): TrayModel {
       projectId: project.id,
       label: `${project.name} · ${client?.name ?? '?'}`,
       running: running?.projectId === project.id,
-      enabled: !project.archived && !client?.archived,
+      enabled: client !== null && canTakeTime(project, client),
       accelerator: bindings[`favorite${i + 1}` as HotkeyAction],
     })
   })
