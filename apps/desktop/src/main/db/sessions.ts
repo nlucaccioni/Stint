@@ -57,14 +57,6 @@ export function recentProjectIds(db: Db, limit: number): string[] {
     .map((row) => row['project_id'] as string)
 }
 
-/** IDs of projects that have any (non-deleted) recorded time. */
-export function projectIdsWithTime(db: Db): string[] {
-  return db
-    .prepare('SELECT DISTINCT project_id FROM sessions WHERE deleted_at IS NULL')
-    .all()
-    .map((row) => row['project_id'] as string)
-}
-
 /** The running timer, if any. The database guarantees there is at most one. */
 export function getRunningSession(db: Db): Session | null {
   return selectRows(db, t, 'WHERE ended_at IS NULL AND deleted_at IS NULL')[0] ?? null

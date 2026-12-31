@@ -161,11 +161,9 @@ export interface StintApi {
   updateProject(id: string, edits: ProjectEdits, moveTime?: boolean): Promise<Project>
   /** Move a project among its client's projects (before `beforeId`, null = end). */
   moveProject(id: string, beforeId: string | null): Promise<Project>
-  /** Projects that have recorded time (and so can't be deleted). */
-  listProjectIdsWithTime(): Promise<string[]>
-  /** Only allowed when the project has no recorded time. */
+  /** Also deletes the project's time. Refused if any of it is billed. */
   deleteProject(id: string): Promise<void>
-  /** Only allowed when none of the client's projects have recorded time. */
+  /** Also deletes the client's projects and their time. Refused if any of it is billed. */
   deleteClient(id: string): Promise<void>
 
   getTimerState(): Promise<TimerState>
@@ -191,8 +189,10 @@ export interface StintApi {
   /** Delete several sessions at once. All or nothing: refused if any is billed. */
   deleteSessions(ids: string[]): Promise<void>
 
-  /** Ask where to save, then write a CSV of the sessions overlapping `range`. */
-  /** `filter`: only sessions matching it (Totals' client/project and billing filters). */
+  /**
+   * Ask where to save, then write a CSV of the sessions overlapping `range`.
+   * `filter`: only sessions matching it (Totals' client/project and billing filters).
+   */
   exportCsv(range: TimeRange, zone: string, filter?: SessionFilter): Promise<ExportResult>
   /** Show the most recently exported file in Finder / Explorer. */
   showExportedFile(): Promise<void>
@@ -289,7 +289,6 @@ export const apiMethods = [
   'createProject',
   'updateProject',
   'moveProject',
-  'listProjectIdsWithTime',
   'deleteProject',
   'deleteClient',
   'getTimerState',

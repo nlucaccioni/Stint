@@ -352,11 +352,6 @@ describe('deleting', () => {
     return { client, empty, used }
   }
 
-  it('reports which projects have recorded time', () => {
-    const { used } = setup()
-    expect(api.listProjectIdsWithTime()).toEqual([used.id])
-  })
-
   it('deletes a project with no recorded time', () => {
     const { empty, used } = setup()
     api.deleteProject(empty.id)

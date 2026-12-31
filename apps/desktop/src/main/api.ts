@@ -90,7 +90,6 @@ import {
   listProjectSessions,
   listSessions,
   listUnbilledSessions,
-  projectIdsWithTime,
   recentProjectIds,
 } from './db/sessions'
 
@@ -626,8 +625,6 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
       deps.onCatalogChanged?.()
       return existingProject(projectId)
     },
-
-    listProjectIdsWithTime: () => projectIdsWithTime(db),
 
     getTimerState: () => timerState(),
 
