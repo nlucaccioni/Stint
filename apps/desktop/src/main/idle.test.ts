@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it } from 'vitest'
-import { IdleWatcher, mergeAway, type IdleAway } from './idle'
+import type { IdleAway } from '../shared/api'
+import { IdleWatcher, mergeAway } from './idle'
 
 const MIN = 60_000
 let clock: number

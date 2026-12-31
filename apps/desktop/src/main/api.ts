@@ -72,6 +72,7 @@ import type {
   TimerState,
 } from '../shared/api'
 import { hotkeyActions, type HotkeyAction } from '../shared/hotkeys'
+import { currentTimeZone } from '../shared/time-zone'
 import type { BackupService } from './backups'
 import { transaction, type Db } from './db/connection'
 import { overageNow } from './overage'
@@ -367,7 +368,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
 
   /** The computer's time zone, for budget periods. */
   function localZone(): string {
-    return deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+    return (deps.timeZone ?? currentTimeZone)()
   }
 
   function timerState(): TimerState {

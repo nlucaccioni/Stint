@@ -123,7 +123,9 @@ export interface TimerState {
 /** Time the user was away while a timer ran (see main/idle.ts). */
 export interface IdleAway {
   sessionId: string
+  /** When the user went away. */
   idleStartedAt: number
+  /** When they came back. */
   returnedAt: number
 }
 

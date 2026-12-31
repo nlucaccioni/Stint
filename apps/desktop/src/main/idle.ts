@@ -8,6 +8,8 @@
 // - The computer slept or the screen locked. System idle time can reset on wake,
 //   so these events are tracked separately, starting from the moment they happen.
 
+import type { IdleAway } from '../shared/api'
+
 export interface IdleWatcherDeps {
   /** Seconds since the last keyboard/mouse input (Electron's powerMonitor). */
   systemIdleSeconds: () => number
@@ -18,14 +20,6 @@ export interface IdleWatcherDeps {
   runningSessionId: () => string | null
   /** The user is back after being away at least the threshold. */
   onReturn: (away: IdleAway) => void
-}
-
-export interface IdleAway {
-  sessionId: string
-  /** When the user went away. */
-  idleStartedAt: number
-  /** When they came back. */
-  returnedAt: number
 }
 
 /**

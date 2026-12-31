@@ -16,7 +16,7 @@ import {
   session,
   shell,
 } from 'electron'
-import { canTakeTime, formatClock, stopLeftover } from '@stint/core'
+import { formatClock, stopLeftover } from '@stint/core'
 import {
   eventChannel,
   type AppInfo,
@@ -26,12 +26,12 @@ import {
   type StintEvents,
 } from '../shared/api'
 import type { HotkeyAction, Platform } from '../shared/hotkeys'
+import { currentTimeZone } from '../shared/time-zone'
 import { createApiHandlers, type ApiHandlers } from './api'
 import { installAppMenu, popUpAppMenu } from './app-menu'
 import { BACKUPS_FOLDER, applyPendingRestore, createBackupService } from './backups'
 import { openDatabase, transaction, type Db } from './db/connection'
 import { askSavePath } from './dialogs'
-import { getClient } from './db/clients'
 import { getPreferences } from './db/preferences'
 import { getProject } from './db/projects'
 import { applySessionChanges, getRunningSession } from './db/sessions'
@@ -39,7 +39,8 @@ import { loadDeviceSettings, saveDeviceSettings, type DeviceSettings } from './d
 import { HEARTBEAT_MS, readHeartbeat, writeHeartbeat } from './heartbeat'
 import { HotkeyService } from './hotkeys'
 import { createTray, type TrayHandle } from './tray'
-import type { TrayCommand, TrayModel } from './tray-menu'
+import type { TrayCommand } from './tray-menu'
+import { trayModel } from './tray-model'
 import { IdleWatcher, mergeAway } from './idle'
 import { appUserModelId } from './app-id'
 import { LocalApiController } from './local-api/controller'
@@ -136,6 +137,8 @@ function createMainWindow(): BrowserWindow {
     onFirstHide()
   })
 
+  win.on('closed', () => (mainWindow = null))
+
   // Windows: shutting down or signing out ends the app without a normal quit, so
   // stop the timer here (macOS sends before-quit as usual).
   win.on('session-end', () => stopTimerOnExit())
@@ -180,9 +183,9 @@ function startIdleWatcher(database: Db): void {
   powerMonitor.on('unlock-screen', () => watcher.resume())
 }
 
-/** What each global shortcut does. Problems are reported as notifications. */
+/** What each global shortcut does. */
 function runHotkey(action: HotkeyAction, database: Db, handlers: ApiHandlers): void {
-  try {
+  notifyProblems(() => {
     if (action === 'stop') {
       handlers.stopTimer()
     } else if (action === 'switcher') {
@@ -196,6 +199,13 @@ function runHotkey(action: HotkeyAction, database: Db, handlers: ApiHandlers): v
       }
       handlers.toggleTimer(projectId)
     }
+  })
+}
+
+/** Run something chosen outside the window, where only a notification can say it failed. */
+function notifyProblems(action: () => void): void {
+  try {
+    action()
   } catch (error) {
     notify("Couldn't do that", error instanceof Error ? error.message : String(error))
   }
@@ -221,14 +231,11 @@ function startNudgeWatcher(database: Db): void {
     thresholdMs: () => getPreferences(database).nudgeHours * 3_600_000,
     running: () => getRunningSession(database),
     notify: (running, elapsed) => {
-      if (!Notification.isSupported()) return
       const project = getProject(database, running.projectId)
-      const notification = new Notification({
-        title: 'Timer Still Running',
-        body: `${project?.name ?? 'Your timer'} has been running for ${formatClock(elapsed)}. Forgot to stop it?`,
-      })
-      notification.on('click', () => showMainWindow())
-      notification.show()
+      notify(
+        'Timer Still Running',
+        `${project?.name ?? 'Your timer'} has been running for ${formatClock(elapsed)}. Forgot to stop it?`,
+      )
     },
   })
   setInterval(() => watcher.tick(), 60_000)
@@ -240,7 +247,6 @@ function showMainWindow(view?: AppView): void {
   startHidden = false
   if (!mainWindow) {
     mainWindow = createMainWindow()
-    mainWindow.on('closed', () => (mainWindow = null))
     if (view) {
       const win = mainWindow
       win.webContents.once('did-finish-load', () =>
@@ -255,43 +261,8 @@ function showMainWindow(view?: AppView): void {
   if (view) broadcast('navigate', view)
 }
 
-/** What the tray menu shows, read fresh from the database. */
-function trayModel(database: Db, hotkeys: HotkeyService): TrayModel {
-  const running = getRunningSession(database)
-  const runningProject = running ? getProject(database, running.projectId) : null
-  const runningClient = runningProject ? getClient(database, runningProject.clientId) : null
-  const bindings = hotkeys.bindings()
-  const favorites: TrayModel['favorites'] = []
-  getPreferences(database).favorites.forEach((projectId, i) => {
-    const project = projectId ? getProject(database, projectId) : null
-    if (!project || project.deletedAt !== null) return
-    const client = getClient(database, project.clientId)
-    favorites.push({
-      slot: i + 1,
-      projectId: project.id,
-      label: `${project.name} · ${client?.name ?? '?'}`,
-      running: running?.projectId === project.id,
-      enabled: client !== null && canTakeTime(project, client),
-      accelerator: bindings[`favorite${i + 1}` as HotkeyAction],
-    })
-  })
-  return {
-    running:
-      running && runningProject
-        ? {
-            projectName: runningProject.name,
-            clientName: runningClient?.name ?? '?',
-            startedAt: running.startedAt,
-          }
-        : null,
-    favorites,
-    stopAccelerator: bindings.stop,
-    switcherAccelerator: bindings.switcher,
-  }
-}
-
 function runTrayCommand(command: TrayCommand, handlers: ApiHandlers): void {
-  try {
+  notifyProblems(() => {
     switch (command.kind) {
       case 'stop':
         handlers.stopTimer()
@@ -312,9 +283,7 @@ function runTrayCommand(command: TrayCommand, handlers: ApiHandlers): void {
         app.quit()
         break
     }
-  } catch (error) {
-    notify("Couldn't do that", error instanceof Error ? error.message : String(error))
-  }
+  })
 }
 
 /** Send an event to every window (the change may have come from elsewhere). */
@@ -468,8 +437,7 @@ void app.whenReady().then(() => {
         stop: () => void handlers.stopTimer(),
         toggle: (projectId) => void handlers.toggleTimer(projectId),
         openSwitcher: () => showSwitcher(),
-        getState: () =>
-          buildState(database, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone),
+        getState: () => buildState(database, Date.now(), currentTimeZone()),
         getProjects: () => buildProjects(database),
       },
       onStatusChanged: (status) => broadcast('localApiChanged', status),
@@ -479,7 +447,7 @@ void app.whenReady().then(() => {
     hotkeys.apply()
     void localApi.apply()
     tray = createTray({
-      getModel: () => trayModel(database, hotkeys),
+      getModel: () => trayModel(database, hotkeys.bindings()),
       onCommand: (command) => runTrayCommand(command, handlers),
       onOpen: () => showMainWindow(),
     })
@@ -499,7 +467,6 @@ void app.whenReady().then(() => {
   }
 
   mainWindow = createMainWindow()
-  mainWindow.on('closed', () => (mainWindow = null))
 
   // macOS: clicking the dock icon brings the (possibly hidden) window back.
   app.on('activate', () => showMainWindow())

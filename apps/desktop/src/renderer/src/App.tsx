@@ -32,6 +32,7 @@ import {
 } from '@stint/ui'
 import { Settings } from 'lucide-react'
 import type { AppInfo, AppView } from '../../shared/api'
+import { currentTimeZone } from '../../shared/time-zone'
 import { api, onEvent } from './api'
 import { OverlayScrollbar } from './OverlayScrollbar'
 import { ShortcutSettings } from './ShortcutSettings'
@@ -375,8 +376,4 @@ export function App() {
       </div>
     </WeekStartContext>
   )
-}
-
-function currentTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone
 }
