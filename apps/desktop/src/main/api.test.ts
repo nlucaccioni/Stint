@@ -13,11 +13,13 @@ let api: ApiHandlers
 let db: Db
 let clock: number
 let timerEvents: TimerState[]
+let catalogEvents: number
 
 beforeEach(() => {
   db = openDatabase(':memory:')
   clock = NOW
   timerEvents = []
+  catalogEvents = 0
   api = createApiHandlers({
     db,
     deviceId: 'dev-test',
@@ -25,10 +27,37 @@ beforeEach(() => {
     now: () => clock,
     timeZone: () => 'UTC',
     onTimerChanged: (state) => timerEvents.push(state),
+    onCatalogChanged: () => catalogEvents++,
   })
 })
 
 const acme = { name: 'Acme', color: '#336699', hourlyRateCents: 10_000, currency: 'USD' }
+
+it('announces every client, project and budget change', () => {
+  const announced = <T>(change: () => T): T => {
+    const before = catalogEvents
+    const result = change()
+    expect(catalogEvents).toBe(before + 1)
+    return result
+  }
+  const client = announced(() => api.createClient(acme))
+  const project = announced(() =>
+    api.createProject({
+      clientId: client.id,
+      name: 'Site',
+      hourlyRateCents: null,
+      billableByDefault: true,
+      budget: { ...NO_BUDGET, capMinutes: 60 },
+    }),
+  )
+  announced(() => api.updateClient(client.id, { name: 'Acme Co' }))
+  announced(() => api.moveClient(client.id, null))
+  announced(() => api.updateProject(project.id, { name: 'Website' }))
+  announced(() => api.moveProject(project.id, null))
+  announced(() => api.restartBudget(project.id, { capMinutes: 90, capCents: null, feeCents: null }))
+  announced(() => api.deleteProject(project.id))
+  announced(() => api.deleteClient(client.id))
+})
 
 describe('clients', () => {
   it('creates and lists clients', () => {

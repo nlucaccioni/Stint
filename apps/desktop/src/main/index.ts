@@ -411,6 +411,7 @@ void app.whenReady().then(() => {
       },
       // A rate change alters the unbilled amounts, so state goes out too.
       onCatalogChanged: () => {
+        broadcast('catalogChanged', null)
         localApi?.notifyProjects()
         localApi?.notifyState()
       },

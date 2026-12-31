@@ -10,7 +10,7 @@ import type {
   ProjectEdits,
   ProjectInput,
 } from '@stint/core'
-import { api } from './api'
+import { api, onEvent } from './api'
 import { errorMessage } from '@stint/ui'
 
 interface CatalogState {
@@ -57,12 +57,16 @@ export function useCatalog() {
     let active = true
     const load = () => void fetchCatalog().then((next) => active && setState(next))
     load()
+    // Another window may have made the change: the quick switcher stays open, hidden,
+    // while projects are edited in the main window.
+    const unsubscribe = onEvent('catalogChanged', load)
     return () => {
       active = false
+      unsubscribe()
     }
   }, [])
 
-  /** Run a change, then refresh. Errors are re-thrown so the caller can show them. */
+  /** Run a change and wait for the refreshed lists, so a form closes onto them. Errors are re-thrown so the caller can show them. */
   const mutate = useCallback(async <T>(change: Promise<T>): Promise<T> => {
     const result = await change
     setState(await fetchCatalog())

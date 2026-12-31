@@ -368,6 +368,8 @@ export interface StintEvents {
   timerChanged: TimerState
   /** Any session was added, edited, or deleted (including by the timer). */
   sessionsChanged: null
+  /** A client, project or budget was added, edited, moved, or deleted. */
+  catalogChanged: null
   preferencesChanged: Preferences
   /** An absence needs a decision (or null: it was resolved or no longer applies). */
   idleChanged: IdleAway | null
@@ -384,6 +386,7 @@ export interface StintEvents {
 export const eventNames = [
   'timerChanged',
   'sessionsChanged',
+  'catalogChanged',
   'preferencesChanged',
   'idleChanged',
   'navigate',
