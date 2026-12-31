@@ -27,7 +27,7 @@ import { History } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import tableStyles from '../components/Table.module.css'
-import { DateInput } from '../components/DateInput'
+import { DateRangePicker } from '../components/DateRangePicker'
 import { SessionFilterSelects } from '../components/SessionFilterSelects'
 import { useNow } from '../timer/useNow'
 import styles from './TotalsView.module.css'
@@ -151,55 +151,17 @@ export function TotalsView(props: TotalsViewProps) {
         </Button>
       </header>
 
-      <div className={styles.rangePicker}>
-        <div className={styles.filters} role="group" aria-label="Date Range">
-          {PRESETS.map(({ preset, label }) => (
-            <button
-              key={preset}
-              type="button"
-              className={styles.chip}
-              aria-pressed={selection.kind === 'preset' && selection.preset === preset}
-              onClick={() => props.onSelectionChange({ kind: 'preset', preset })}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={styles.chip}
-            aria-pressed={selection.kind === 'custom'}
-            onClick={() =>
-              props.onSelectionChange({ kind: 'custom', from: customFrom, to: customTo })
-            }
-          >
-            Custom
-          </button>
-        </div>
-        {/* Its own row under the chips, starting at the left edge. Always in the
-            page so it can slide open (and push the content down) when Custom is
-            chosen; inert while closed so it can't be tabbed into. */}
-        <div
-          className={styles.customReveal}
-          data-open={selection.kind === 'custom' || undefined}
-          inert={selection.kind !== 'custom'}
-        >
-          <div className={styles.customRevealInner}>
-            <div className={styles.custom}>
-              <DateInput
-                aria-label="From"
-                value={customFrom}
-                onChange={(from) => props.onSelectionChange({ kind: 'custom', from, to: customTo })}
-              />
-              <span aria-hidden>–</span>
-              <DateInput
-                aria-label="To"
-                value={customTo}
-                onChange={(to) => props.onSelectionChange({ kind: 'custom', from: customFrom, to })}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
+      <DateRangePicker
+        chips={PRESETS.map(({ preset, label }) => ({
+          label,
+          chosen: selection.kind === 'preset' && selection.preset === preset,
+          onChoose: () => props.onSelectionChange({ kind: 'preset', preset }),
+        }))}
+        customChosen={selection.kind === 'custom'}
+        from={customFrom}
+        to={customTo}
+        onCustom={props.onSelectionChange}
+      />
 
       <div className={styles.tiles}>
         <Tile label="Total Time" value={formatClock(totals.ms)} />

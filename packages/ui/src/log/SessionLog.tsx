@@ -29,7 +29,7 @@ import {
 } from '@stint/core'
 import { ChevronLeft, ChevronRight, Lock, Plus } from 'lucide-react'
 import { Button } from '../components/Button'
-import { DateInput } from '../components/DateInput'
+import { DateRangePicker } from '../components/DateRangePicker'
 import { CheckInput, Checkbox } from '../components/Field'
 import { useDragTick } from '../components/useDragTick'
 import { SessionFilterSelects } from '../components/SessionFilterSelects'
@@ -163,85 +163,46 @@ export function SessionLog(props: SessionLogProps) {
         </Button>
       </header>
 
-      <div className={styles.rangePicker}>
-        <div className={styles.chips}>
-          <div className={styles.filters} role="group" aria-label="Date Range">
-            {PERIOD_CHIPS.map((chip) => (
-              <button
-                key={chip.label}
-                type="button"
-                className={styles.chip}
-                aria-pressed={period?.period === chip.period && period.offset === chip.offset}
-                onClick={() => props.onSelectionChange({ kind: 'period', ...chip })}
-              >
-                {chip.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={styles.chip}
-              aria-pressed={selection.kind === 'all'}
-              onClick={() => props.onSelectionChange({ kind: 'all' })}
+      <DateRangePicker
+        chips={[
+          ...PERIOD_CHIPS.map(({ label, period: p, offset }) => ({
+            label,
+            chosen: period?.period === p && period.offset === offset,
+            onChoose: () => props.onSelectionChange({ kind: 'period', period: p, offset }),
+          })),
+          {
+            label: 'All Time',
+            chosen: selection.kind === 'all',
+            onChoose: () => props.onSelectionChange({ kind: 'all' }),
+          },
+        ]}
+        customChosen={selection.kind === 'custom'}
+        from={customFrom}
+        to={customTo}
+        onCustom={props.onSelectionChange}
+      >
+        {period && (
+          <div className={styles.stepper}>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Previous ${PERIOD_NAMES[period.period]}`}
+              onClick={() => props.onSelectionChange({ ...period, offset: period.offset - 1 })}
             >
-              All Time
-            </button>
-            <button
-              type="button"
-              className={styles.chip}
-              aria-pressed={selection.kind === 'custom'}
-              onClick={() =>
-                props.onSelectionChange({ kind: 'custom', from: customFrom, to: customTo })
-              }
+              <ChevronLeft size={16} />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Next ${PERIOD_NAMES[period.period]}`}
+              disabled={period.offset >= 0}
+              onClick={() => props.onSelectionChange({ ...period, offset: period.offset + 1 })}
             >
-              Custom
-            </button>
+              <ChevronRight size={16} />
+            </Button>
           </div>
-          {period && (
-            <div className={styles.stepper}>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Previous ${PERIOD_NAMES[period.period]}`}
-                onClick={() => props.onSelectionChange({ ...period, offset: period.offset - 1 })}
-              >
-                <ChevronLeft size={16} />
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Next ${PERIOD_NAMES[period.period]}`}
-                disabled={period.offset >= 0}
-                onClick={() => props.onSelectionChange({ ...period, offset: period.offset + 1 })}
-              >
-                <ChevronRight size={16} />
-              </Button>
-            </div>
-          )}
-        </div>
-        {/* Slides open under the chips when Custom is chosen, as on Totals;
-            inert while closed so it can't be tabbed into. */}
-        <div
-          className={styles.customReveal}
-          data-open={selection.kind === 'custom' || undefined}
-          inert={selection.kind !== 'custom'}
-        >
-          <div className={styles.customRevealInner}>
-            <div className={styles.custom}>
-              <DateInput
-                aria-label="From"
-                value={customFrom}
-                onChange={(from) => props.onSelectionChange({ kind: 'custom', from, to: customTo })}
-              />
-              <span aria-hidden>–</span>
-              <DateInput
-                aria-label="To"
-                value={customTo}
-                onChange={(to) => props.onSelectionChange({ kind: 'custom', from: customFrom, to })}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
+        )}
+      </DateRangePicker>
 
       <div className={styles.toolbar}>
         <Checkbox
