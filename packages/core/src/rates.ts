@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { Client, Money, Project } from './types'
+import { isLocked } from './lock'
+import type { Client, Money, Project, Session } from './types'
 
 export const MS_PER_HOUR = 3_600_000
 
@@ -13,6 +14,20 @@ export function effectiveRate(
 ): Money | null {
   const cents = project.hourlyRateCents ?? client.hourlyRateCents
   return cents === null ? null : { currency: client.currency, cents }
+}
+
+/**
+ * The hourly rate a session counts at, in cents: the rate it was billed at once
+ * billed (even none), so adding or changing a rate later never alters an invoice
+ * already sent; otherwise the current rate (effectiveRate). null = no rate.
+ */
+export function sessionRateCents(
+  session: Pick<Session, 'billingBatchId' | 'billedRateCents'>,
+  project: Pick<Project, 'hourlyRateCents'> | undefined,
+  client: Pick<Client, 'hourlyRateCents' | 'currency'>,
+): number | null {
+  if (isLocked(session)) return session.billedRateCents
+  return project ? (effectiveRate(project, client)?.cents ?? null) : null
 }
 
 /**

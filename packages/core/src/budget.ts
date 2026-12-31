@@ -7,8 +7,7 @@
 import { addMonths, setDate, startOfMonth } from 'date-fns'
 import { tz } from '@date-fns/tz'
 import { StintError } from './errors'
-import { isLocked } from './lock'
-import { effectiveRate, exactAmountCents, MS_PER_HOUR } from './rates'
+import { effectiveRate, exactAmountCents, MS_PER_HOUR, sessionRateCents } from './rates'
 import { clippedDuration, weekRange, type WeekStartDay } from './time'
 import type { BillingType, Budget, BudgetTerms, Client, Project, Session, TimeRange } from './types'
 
@@ -531,9 +530,8 @@ function measure(
     if (billableOnly && !s.billable) continue
     const ms = clippedDuration(s, range, now)
     spentMs += ms
-    // Billed sessions keep the rate they were invoiced at (time billed with no rate adds nothing).
-    const sessionRate = isLocked(s) ? s.billedRateCents : rate?.cents
-    if (sessionRate != null) cents += exactAmountCents(ms, sessionRate)
+    const sessionRate = sessionRateCents(s, project, client)
+    if (sessionRate !== null) cents += exactAmountCents(ms, sessionRate)
   }
   let used: number | null = null
   if (cap?.unit === 'minutes') used = spentMs / 60_000

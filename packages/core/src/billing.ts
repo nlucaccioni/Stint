@@ -17,7 +17,7 @@ import {
   type OverageMonth,
 } from './overage'
 import { ALL_TIME_RANGE } from './ranges'
-import { effectiveRate, exactAmountCents } from './rates'
+import { effectiveRate, exactAmountCents, sessionRateCents } from './rates'
 import { dayRange, sessionDuration } from './time'
 import type {
   BillingBatch,
@@ -211,14 +211,7 @@ export function billingLines(
     else groups.set(groupKey, { line, ms })
   }
   for (const s of sessions) {
-    const project = projectById.get(s.projectId)
-    // A billed session keeps the rate it was billed at, even none: adding a rate
-    // later never changes an invoice already sent.
-    const rate = isLocked(s)
-      ? s.billedRateCents
-      : project
-        ? (effectiveRate(project, client)?.cents ?? null)
-        : null
+    const rate = sessionRateCents(s, projectById.get(s.projectId), client)
     if (isOverageBilled(s, hourly)) {
       for (const month of hourly.months.get(s.id) ?? []) {
         const lineKey = `${s.projectId}|${rate}|${month.start}`

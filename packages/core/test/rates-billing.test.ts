@@ -2,8 +2,25 @@
 import { describe, expect, it } from 'vitest'
 import { billingStatus } from '../src/billing'
 import { isLocked } from '../src/lock'
-import { amountCents, effectiveRate } from '../src/rates'
+import { amountCents, effectiveRate, sessionRateCents } from '../src/rates'
 import { HOUR, MIN, batch, client, project } from './fixtures'
+
+describe('sessionRateCents', () => {
+  const unbilled = { billingBatchId: null, billedRateCents: null }
+
+  it('uses the current rate until billed', () => {
+    expect(sessionRateCents(unbilled, project(), client({ hourlyRateCents: 8_000 }))).toBe(8_000)
+    expect(sessionRateCents(unbilled, project(), client({ hourlyRateCents: null }))).toBeNull()
+    expect(sessionRateCents(unbilled, undefined, client({ hourlyRateCents: 8_000 }))).toBeNull()
+  })
+
+  it('keeps the rate it was billed at, even none', () => {
+    const now = client({ hourlyRateCents: 8_000 })
+    const billed = (billedRateCents: number | null) => ({ billingBatchId: 'b', billedRateCents })
+    expect(sessionRateCents(billed(5_000), project(), now)).toBe(5_000)
+    expect(sessionRateCents(billed(null), project(), now)).toBeNull()
+  })
+})
 
 describe('effectiveRate', () => {
   it('uses the project rate when set', () => {
