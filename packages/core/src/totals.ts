@@ -2,7 +2,7 @@
 // Totals are always computed from sessions (SPEC.md §6 "Totals & reporting").
 // Sessions crossing the range edges only count the part inside the range, and a
 // running session counts up to `now`.
-import { isLocked } from './billing'
+import { isLocked } from './lock'
 import { ALL_HOURLY, hourlyDuration, type HourlyBilling } from './overage'
 import { effectiveRate, exactAmountCents } from './rates'
 import { clippedDuration, daysInRange } from './time'

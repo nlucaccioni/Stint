@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from 'vitest'
-import { billingStatus, isLocked } from '../src/billing'
+import { billingStatus } from '../src/billing'
+import { isLocked } from '../src/lock'
 import { amountCents, effectiveRate } from '../src/rates'
 import { HOUR, MIN, batch, client, project } from './fixtures'
 

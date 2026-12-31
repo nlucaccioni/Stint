@@ -2,7 +2,7 @@
 // Per-project numbers for the Projects tab (SPEC.md §7): unbilled billable time,
 // recorded time (for delete confirmations), and budget usage. Always derived
 // from sessions; a running session counts up to `now`.
-import { isLocked } from './billing'
+import { isLocked } from './lock'
 import { budgetUsage, type BudgetUsage } from './budget'
 import { sessionDuration } from './time'
 import type { Budget, Client, Project, Session } from './types'

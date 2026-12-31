@@ -11,7 +11,7 @@
 // Billed sessions fill the included hours first, so time added to a billed month
 // later becomes new overage and never changes what was billed.
 import { budgetPeriodAt, projectBudgets, retainerOverage } from './budget'
-import { isLocked } from './billing'
+import { isLocked } from './lock'
 import { clippedDuration } from './time'
 import type { Budget, Project, Session, TimeRange } from './types'
 

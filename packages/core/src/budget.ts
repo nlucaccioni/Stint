@@ -7,7 +7,7 @@
 import { addMonths, setDate, startOfMonth } from 'date-fns'
 import { tz } from '@date-fns/tz'
 import { StintError } from './errors'
-import { isLocked } from './billing'
+import { isLocked } from './lock'
 import { effectiveRate, exactAmountCents, MS_PER_HOUR } from './rates'
 import { clippedDuration, weekRange, type WeekStartDay } from './time'
 import type { BillingType, Budget, BudgetTerms, Client, Project, Session, TimeRange } from './types'

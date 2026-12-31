@@ -12,7 +12,7 @@ import { newId as defaultNewId } from './ids'
 import { keyBetween } from './order'
 import type { ChangeContext } from './changes'
 import { StintError } from './errors'
-import { isLocked } from './billing'
+import { isLocked } from './lock'
 import { currencyDigits, isSupportedCurrency } from './money'
 import type { BillingType, Budget, BudgetTerms, Client, Project, Session } from './types'
 

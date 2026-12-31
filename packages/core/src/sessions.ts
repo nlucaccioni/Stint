@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Editing recorded time (SPEC.md §6 "Editing"). Each function checks the rules
 // and returns the changes to apply, or throws a StintError.
-import { isLocked } from './billing'
+import { isLocked } from './lock'
 import { insert, update, type ChangeContext, type SessionChange } from './changes'
 import { StintError } from './errors'
 import { rangesOverlap } from './time'
