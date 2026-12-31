@@ -2,12 +2,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   filterSessions,
+  firstStartableProject,
   NO_FILTER,
   parseSessionFilter,
   resolveFilter,
   type SessionFilter,
 } from '../src/filters'
-import { project, session } from './fixtures'
+import { client, project, session } from './fixtures'
 
 const projects = [project({ id: 'p1', clientId: 'c1' }), project({ id: 'p2', clientId: 'c2' })]
 const batches = new Map([
@@ -39,6 +40,27 @@ describe('filterSessions', () => {
     expect(ids({ billing: 'unbilled' })).toEqual(['billable', 'non'])
     expect(ids({ billing: 'billed' })).toEqual(['billed'])
     expect(ids({ billing: 'paid' })).toEqual(['paid'])
+  })
+})
+
+describe('firstStartableProject', () => {
+  const clients = [client({ id: 'gone', archived: true }), client({ id: 'c1' })]
+  const list = [
+    project({ id: 'theirs', clientId: 'gone' }),
+    project({ id: 'done', clientId: 'c1', archived: true }),
+    project({ id: 'active', clientId: 'c1' }),
+  ]
+  const first = (scope: SessionFilter['scope']) => firstStartableProject(scope, clients, list)?.id
+
+  it('skips archived projects and projects of archived clients', () => {
+    expect(first({ kind: 'all' })).toBe('active')
+    expect(first({ kind: 'client', id: 'c1' })).toBe('active')
+    expect(first({ kind: 'project', id: 'active' })).toBe('active')
+  })
+
+  it('is undefined when nothing in scope can take time', () => {
+    expect(first({ kind: 'client', id: 'gone' })).toBeUndefined()
+    expect(first({ kind: 'project', id: 'done' })).toBeUndefined()
   })
 })
 

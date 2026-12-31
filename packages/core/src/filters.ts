@@ -2,6 +2,7 @@
 // The Time tab's filters (SPEC.md §6 "Time tab"): which client or project, and
 // which billing state.
 import { billingStatus } from './billing'
+import { canTakeTime } from './catalog'
 import { ALL_HOURLY, isBilledHourly, isFixedFee, type HourlyBilling } from './overage'
 import type { BillingBatch, Client, Project, Session } from './types'
 
@@ -51,6 +52,23 @@ export function resolveFilter(
   if (scope.kind === 'all') return filter
   const exists = (scope.kind === 'client' ? clients : projects).some((x) => x.id === scope.id)
   return exists ? filter : { ...filter, scope: NO_FILTER.scope }
+}
+
+/**
+ * The first project in scope that time can be tracked on, for a new entry to start
+ * with. Undefined if the scope has none, e.g. it's an archived client.
+ */
+export function firstStartableProject(
+  scope: ScopeFilter,
+  clients: readonly Client[],
+  projects: readonly Project[],
+): Project | undefined {
+  return projects.find((p) => {
+    const client = clients.find((c) => c.id === p.clientId)
+    const inScope =
+      scope.kind === 'all' || (scope.kind === 'client' ? p.clientId : p.id) === scope.id
+    return inScope && client !== undefined && canTakeTime(p, client)
+  })
 }
 
 /**

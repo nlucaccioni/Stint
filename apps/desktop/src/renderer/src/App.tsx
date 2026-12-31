@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
   ALL_TIME_RANGE,
+  firstStartableProject,
   hourlyBilling,
   NO_FILTER,
   resolveFilter,
@@ -93,13 +94,7 @@ export function App() {
   const [editing, setEditing] = useState<Editing>(null)
   // Add Time starts on the first active project the Time tab's filter shows; none
   // if it shows no active project.
-  const timeScope = timeFilter.scope
-  const addProjectId = catalog.projects.find(
-    (p) =>
-      !p.archived &&
-      (timeScope.kind === 'all' ||
-        (timeScope.kind === 'client' ? p.clientId : p.id) === timeScope.id),
-  )?.id
+  const addProject = firstStartableProject(timeFilter.scope, catalog.clients, catalog.projects)
 
   const [totalsSelection, setTotalsSelection] = useState<RangeSelection>({
     kind: 'preset',
@@ -353,7 +348,7 @@ export function App() {
             clients={catalog.clients}
             zone={zone}
             defaultDate={toLocalParts(now, zone).date}
-            defaultProjectId={addProjectId}
+            defaultProjectId={addProject?.id}
             checkOverlaps={api.findOverlaps}
             onCreate={api.createSession}
             onUpdate={api.updateSession}
