@@ -5,18 +5,11 @@
 //
 // Keyboard: arrows move a day/week, PageUp/PageDown a month, Home/End the week's
 // ends, Enter or Space picks, Esc closes.
-import {
-  createContext,
-  useContext,
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from 'react'
+import { createContext, useContext, useRef, useState, type KeyboardEvent } from 'react'
 import { defaultPreferences, type WeekStartDay } from '@stint/core'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { IconButton } from './IconButton'
+import { usePopover } from './usePopover'
 import styles from './DateInput.module.css'
 
 /**
@@ -72,8 +65,7 @@ function shift(date: Ymd, days: number, months = 0): Ymd {
 export function DateInput(props: DateInputProps) {
   const { value, onChange } = props
   const weekStartsOn = useContext(WeekStartContext)
-  const panelId = useId()
-  const anchor = `--date-${panelId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const { trigger, panel } = usePopover()
   const panelRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const selected = parse(value)
@@ -153,20 +145,17 @@ export function DateInput(props: DateInputProps) {
         aria-describedby={props['aria-describedby']}
         aria-label={props['aria-label'] ? `${props['aria-label']}: ${label}` : undefined}
         disabled={props.disabled}
-        popoverTarget={panelId}
-        style={{ anchorName: anchor } as CSSProperties}
+        {...trigger}
       >
         <span className={styles.value}>{label}</span>
         <CalendarDays className={styles.icon} aria-hidden />
       </button>
       <div
         ref={panelRef}
-        id={panelId}
-        popover="auto"
+        {...panel}
         role="dialog"
         aria-label="Choose date"
         className={styles.panel}
-        style={{ positionAnchor: anchor } as CSSProperties}
         onToggle={onToggle}
       >
         <div className={styles.header}>

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A dropdown styled to the design (native <select> lists are drawn by the OS).
 //
-// Like Menu, the list is a native popover placed with CSS anchor positioning: it
-// shows above everything (dialogs included), closes on Escape or an outside click,
-// and returns focus to the button. Arrow keys move through the options.
-import { useId, useRef, type CSSProperties, type KeyboardEvent } from 'react'
+// The list is a native popover (see usePopover). Arrow keys move through the options.
+import { useRef, type CSSProperties } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
+import { useListKeys, usePopover } from './usePopover'
 import styles from './Select.module.css'
 
 export interface SelectOption<T extends string | number> {
@@ -40,41 +39,10 @@ export interface SelectProps<T extends string | number> {
 
 export function Select<T extends string | number>(props: SelectProps<T>) {
   const { value, options, onChange } = props
-  const listId = useId()
-  const listRef = useRef<HTMLDivElement>(null)
+  const { trigger, panel } = usePopover()
+  const { ref: listRef, onToggle, onKeyDown } = useListKeys('option')
   const triggerRef = useRef<HTMLButtonElement>(null)
-  // useId can contain characters that aren't valid in a CSS name.
-  const anchor = `--select-${listId.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const selected = options.find((o) => o.value === value)
-
-  function optionButtons(): HTMLButtonElement[] {
-    return [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role=option]') ?? [])]
-  }
-
-  function onToggle(e: { newState?: string }) {
-    if (e.newState !== 'open') return
-    const buttons = optionButtons()
-    const current = buttons.find((b) => b.getAttribute('aria-selected') === 'true')
-    ;(current ?? buttons[0])?.focus()
-  }
-
-  function onKeyDown(e: KeyboardEvent) {
-    const all = optionButtons()
-    const at = all.indexOf(document.activeElement as HTMLButtonElement)
-    const next =
-      e.key === 'ArrowDown'
-        ? Math.min(at + 1, all.length - 1)
-        : e.key === 'ArrowUp'
-          ? Math.max(at - 1, 0)
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? all.length - 1
-              : null
-    if (next === null) return
-    e.preventDefault()
-    all[next]?.focus()
-  }
 
   function choose(v: T) {
     listRef.current?.hidePopover()
@@ -95,8 +63,7 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
         aria-describedby={props['aria-describedby']}
         aria-label={props['aria-label']}
         disabled={props.disabled}
-        popoverTarget={listId}
-        style={{ anchorName: anchor } as CSSProperties}
+        {...trigger}
       >
         <span className={styles.value}>
           {selected?.color && <Dot color={selected.color} />}
@@ -105,14 +72,12 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
         <ChevronDown className={styles.chevron} aria-hidden />
       </button>
       <div
+        {...panel}
         ref={listRef}
-        id={listId}
-        popover="auto"
         role="listbox"
         aria-label={props['aria-label']}
         className={styles.list}
         data-mono={props.mono || undefined}
-        style={{ positionAnchor: anchor } as CSSProperties}
         onToggle={onToggle}
         onKeyDown={onKeyDown}
       >

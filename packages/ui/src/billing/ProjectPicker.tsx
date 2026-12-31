@@ -3,9 +3,10 @@
 // its projects indented under it, where several of one client's projects can be
 // ticked. Looks and behaves like Select (a native popover, arrow keys), but stays
 // open while you tick.
-import { useId, useRef, type CSSProperties, type KeyboardEvent } from 'react'
+import type { CSSProperties } from 'react'
 import { Check, ChevronDown, Minus } from 'lucide-react'
 import type { Client, Project } from '@stint/core'
+import { useListKeys, usePopover } from '../components/usePopover'
 import styles from '../components/Select.module.css'
 
 export interface ProjectChoice {
@@ -26,38 +27,9 @@ export interface ProjectPickerProps {
 
 export function ProjectPicker(props: ProjectPickerProps) {
   const { options, value, onChange } = props
-  const listId = useId()
-  const listRef = useRef<HTMLDivElement>(null)
-  const anchor = `--picker-${listId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const { trigger, panel } = usePopover()
+  const { ref: listRef, onToggle, onKeyDown } = useListKeys('option')
   const current = options.find((o) => o.client.id === value.clientId)
-
-  function optionButtons(): HTMLButtonElement[] {
-    return [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role=option]') ?? [])]
-  }
-
-  function onToggle(e: { newState?: string }) {
-    if (e.newState !== 'open') return
-    const buttons = optionButtons()
-    ;(buttons.find((b) => b.getAttribute('aria-selected') === 'true') ?? buttons[0])?.focus()
-  }
-
-  function onKeyDown(e: KeyboardEvent) {
-    const all = optionButtons()
-    const at = all.indexOf(document.activeElement as HTMLButtonElement)
-    const next =
-      e.key === 'ArrowDown'
-        ? Math.min(at + 1, all.length - 1)
-        : e.key === 'ArrowUp'
-          ? Math.max(at - 1, 0)
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? all.length - 1
-              : null
-    if (next === null) return
-    e.preventDefault()
-    all[next]?.focus()
-  }
 
   /** A client: all of its projects. */
   function pickClient(option: (typeof options)[number]) {
@@ -87,8 +59,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
         className={[styles.trigger, props.className].filter(Boolean).join(' ')}
         aria-haspopup="listbox"
         aria-describedby={props['aria-describedby']}
-        popoverTarget={listId}
-        style={{ anchorName: anchor } as CSSProperties}
+        {...trigger}
       >
         <span className={styles.value}>
           {current && <Dot color={current.client.color} />}
@@ -103,13 +74,11 @@ export function ProjectPicker(props: ProjectPickerProps) {
         <ChevronDown className={styles.chevron} aria-hidden />
       </button>
       <div
+        {...panel}
         ref={listRef}
-        id={listId}
-        popover="auto"
         role="listbox"
         aria-multiselectable
         className={styles.list}
-        style={{ positionAnchor: anchor } as CSSProperties}
         onToggle={onToggle}
         onKeyDown={onKeyDown}
       >

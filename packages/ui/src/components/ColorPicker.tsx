@@ -8,17 +8,11 @@
 //
 // The panel is a native popover anchored to the swatch, like Menu and Select. The
 // picker works in HSV internally so the hue survives dragging through white.
-import {
-  useId,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent,
-} from 'react'
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { hexToRgb, hsvToRgb, rgbToHex, rgbToHsv, type Hsv, type Rgb } from '@stint/core'
 import { Pipette } from 'lucide-react'
 import { Select } from './Select'
+import { usePopover } from './usePopover'
 import styles from './ColorPicker.module.css'
 
 type Mode = 'hsb' | 'rgb' | 'hex'
@@ -60,8 +54,7 @@ export interface ColorPickerProps {
 
 export function ColorPicker(props: ColorPickerProps) {
   const { value, onChange } = props
-  const panelId = useId()
-  const anchor = `--color-${panelId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const { trigger, panel } = usePopover()
   const [hsv, setHsv] = useState<Hsv>(() => bright(hexToRgb(value) ?? { r: 255, g: 255, b: 255 }))
   const [mode, setMode] = useState<Mode>('hsb')
 
@@ -111,20 +104,13 @@ export function ColorPicker(props: ColorPickerProps) {
         id={props.id}
         // Field passes its control class; the swatch keeps its own size instead.
         className={styles.swatch}
-        style={{ background: hex, anchorName: anchor } as CSSProperties}
         aria-describedby={props['aria-describedby']}
         aria-label={props['aria-label'] ?? `Color ${hex}`}
         aria-haspopup="dialog"
-        popoverTarget={panelId}
+        {...trigger}
+        style={{ ...trigger.style, background: hex }}
       />
-      <div
-        id={panelId}
-        popover="auto"
-        role="dialog"
-        aria-label="Color picker"
-        className={styles.panel}
-        style={{ positionAnchor: anchor } as CSSProperties}
-      >
+      <div {...panel} role="dialog" aria-label="Color picker" className={styles.panel}>
         <HueSaturationArea hsv={hsv} onChange={update} />
         <div className={styles.row}>
           {canPick && (

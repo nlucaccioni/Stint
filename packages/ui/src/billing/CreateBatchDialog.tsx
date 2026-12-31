@@ -2,7 +2,7 @@
 // Bill a client, or some of its projects: pick a date range, untick anything to
 // leave out, add a reference. Finished retainer months with overage are offered
 // too, one row each (SPEC.md §6 "Overage in Billing").
-import { useId, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { ChevronDown } from 'lucide-react'
 import {
   batchCandidates,
@@ -33,6 +33,7 @@ import { ProjectPicker, type ProjectChoice } from './ProjectPicker'
 import { RoundingFields } from './RoundingFields'
 import { lockNotice, OverageLine, type OverageContext } from './overage'
 import { SessionLine, SessionTick } from './SessionLine'
+import { usePopover } from '../components/usePopover'
 import styles from './BillingView.module.css'
 
 export interface NewBatchValues {
@@ -353,39 +354,30 @@ function RoundingButton(props: {
   onChange: (value: Rounding) => void
 }) {
   const { value } = props
-  const panelId = useId()
-  const anchor = `--rounding-${panelId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const { trigger, panel } = usePopover()
   const changed =
     value.minutes !== props.default.minutes ||
     value.mode !== props.default.mode ||
     value.scope !== props.default.scope
   return (
     <>
-      <button
-        type="button"
-        className={styles.roundingButton}
-        popoverTarget={panelId}
-        aria-haspopup="dialog"
-        style={{ anchorName: anchor } as CSSProperties}
-      >
+      <button type="button" className={styles.roundingButton} {...trigger} aria-haspopup="dialog">
         {value.minutes > 0 ? roundingLabel(value) : 'not rounded'}
         {changed && <span className={styles.changedDot} title="Changed for this batch" />}
         <ChevronDown aria-hidden />
       </button>
       <div
-        id={panelId}
-        popover="auto"
+        {...panel}
         role="dialog"
         aria-label="Rounding for This Batch"
         className={styles.roundingPanel}
-        style={{ positionAnchor: anchor } as CSSProperties}
       >
         <RoundingFields value={value} onChange={(edit) => props.onChange({ ...value, ...edit })} />
         <div className={styles.roundingActions}>
           <Button size="sm" disabled={!changed} onClick={() => props.onChange(props.default)}>
             Use Default
           </Button>
-          <Button size="sm" popoverTarget={panelId} popoverTargetAction="hide">
+          <Button size="sm" popoverTarget={panel.id} popoverTargetAction="hide">
             Done
           </Button>
         </div>
