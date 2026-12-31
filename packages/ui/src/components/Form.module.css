@@ -53,6 +53,15 @@
   color: var(--color-text-muted);
 }
 
+/* A note of more than one paragraph (the form's gap apart). */
+.note p {
+  margin: 0;
+}
+
+.note p + p {
+  margin-top: var(--space-3);
+}
+
 .confirm {
   display: flex;
   align-items: center;

@@ -3,18 +3,18 @@
 import { useState } from 'react'
 import { canTakeTime, formatClock, type Client, type Project } from '@stint/core'
 import { Button } from '../components/Button'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { Select, type SelectOption } from '../components/Select'
 import { ErrorNote } from '../components/ErrorNote'
+import { useSubmit } from '../components/useSubmit'
 import styles from '../components/Form.module.css'
 
 const sessionCount = (n: number) => `${n} ${n === 1 ? 'Session' : 'Sessions'}`
 
 interface BulkDialogProps {
   count: number
-  busy: boolean
-  error: string | null
   onClose: () => void
 }
 
@@ -22,9 +22,10 @@ export function BulkMove(
   props: BulkDialogProps & {
     projects: readonly Project[]
     clients: readonly Client[]
-    onMove: (projectId: string) => void
+    onMove: (projectId: string) => Promise<void>
   },
 ) {
+  const { saving, error, run } = useSubmit()
   const options: SelectOption<string>[] = props.clients.flatMap((c) =>
     props.projects
       .filter((p) => p.clientId === c.id && canTakeTime(p, c))
@@ -38,15 +39,15 @@ export function BulkMove(
         <Field label="Project">
           <Select value={projectId} options={options} onChange={setProjectId} />
         </Field>
-        <ErrorNote message={props.error} />
+        <ErrorNote message={error} />
         <div className={styles.actions}>
           <Button variant="secondary" onClick={props.onClose}>
             Cancel
           </Button>
           <Button
             variant="primary"
-            disabled={props.busy || !projectId}
-            onClick={() => props.onMove(projectId)}
+            disabled={saving || !projectId}
+            onClick={() => void run(() => props.onMove(projectId))}
           >
             Move
           </Button>
@@ -56,23 +57,16 @@ export function BulkMove(
   )
 }
 
-export function BulkDelete(props: BulkDialogProps & { ms: number; onDelete: () => void }) {
+export function BulkDelete(props: BulkDialogProps & { ms: number; onDelete: () => Promise<void> }) {
   return (
-    <Dialog title={`Delete ${sessionCount(props.count)}?`} onClose={props.onClose}>
-      <div className={styles.form}>
-        <p className={styles.note}>
-          {formatClock(props.ms)} of recorded time will be deleted. This can&apos;t be undone.
-        </p>
-        <ErrorNote message={props.error} />
-        <div className={styles.actions}>
-          <Button variant="secondary" onClick={props.onClose}>
-            Cancel
-          </Button>
-          <Button variant="danger" disabled={props.busy} onClick={props.onDelete}>
-            Delete
-          </Button>
-        </div>
-      </div>
-    </Dialog>
+    <ConfirmDialog
+      title={`Delete ${sessionCount(props.count)}?`}
+      confirmLabel="Delete"
+      danger
+      onConfirm={props.onDelete}
+      onClose={props.onClose}
+    >
+      {formatClock(props.ms)} of recorded time will be deleted. This can&apos;t be undone.
+    </ConfirmDialog>
   )
 }

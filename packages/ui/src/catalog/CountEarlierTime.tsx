@@ -4,11 +4,7 @@
 // before it, and that earlier budget is removed.
 import { formatClock, type EarlierTime } from '@stint/core'
 import { formatDay } from '../billing/format'
-import { Button } from '../components/Button'
-import { Dialog } from '../components/Dialog'
-import { ErrorNote } from '../components/ErrorNote'
-import styles from '../components/Form.module.css'
-import { useSubmit } from '../components/useSubmit'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 
 export interface CountEarlierTimeProps {
   earlier: EarlierTime
@@ -18,36 +14,20 @@ export interface CountEarlierTimeProps {
 }
 
 export function CountEarlierTime({ earlier, zone, onConfirm, onClose }: CountEarlierTimeProps) {
-  const { saving, error, run } = useSubmit()
-  const since = formatDay(earlier.since, zone)
-
   return (
-    <Dialog title="Count Earlier Time?" onClose={onClose}>
-      <div className={styles.form}>
-        <p className={styles.note}>
-          The {formatClock(earlier.ms)} tracked since {since} counts toward this budget.
-          {earlier.removesBudget && ' The earlier budget is removed from Budget History.'} Your
-          tracked time doesn’t change.
-        </p>
-        <ErrorNote message={error} />
-        <div className={styles.actions}>
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={saving}
-            onClick={() =>
-              void run(async () => {
-                await onConfirm()
-                onClose()
-              })
-            }
-          >
-            Count Earlier Time
-          </Button>
-        </div>
-      </div>
-    </Dialog>
+    <ConfirmDialog
+      title="Count Earlier Time?"
+      confirmLabel="Count Earlier Time"
+      onConfirm={async () => {
+        await onConfirm()
+        onClose()
+      }}
+      onClose={onClose}
+    >
+      The {formatClock(earlier.ms)} tracked since {formatDay(earlier.since, zone)} counts toward
+      this budget.
+      {earlier.removesBudget && ' The earlier budget is removed from Budget History.'} Your tracked
+      time doesn’t change.
+    </ConfirmDialog>
   )
 }

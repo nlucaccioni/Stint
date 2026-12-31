@@ -36,7 +36,7 @@ import { SessionFilterSelects } from '../components/SessionFilterSelects'
 import { useNow } from '../components/useNow'
 import { monthNames } from '../billing/overage'
 import { BulkDelete, BulkMove } from './BulkDialogs'
-import { errorMessage } from '../components/errorMessage'
+import { useSubmit } from '../components/useSubmit'
 import { ErrorNote } from '../components/ErrorNote'
 import styles from './SessionLog.module.css'
 
@@ -97,8 +97,7 @@ export function SessionLog(props: SessionLogProps) {
   const selected = selectable.filter((s) => ticked.has(s.id))
   const allTicked = selectable.length > 0 && selected.length === selectable.length
   const [dialog, setDialog] = useState<'move' | 'delete' | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { saving: busy, error, setError, run } = useSubmit()
 
   // Drag to tick: press on a row's box and move over other rows.
   const drag = useDragTick((id) => ticked.has(id), tick)
@@ -112,18 +111,13 @@ export function SessionLog(props: SessionLogProps) {
     })
   }
 
-  async function act(action: () => Promise<void>) {
-    setBusy(true)
+  /** Changes the ticked sessions, then unticks them and closes the dialog, if any. */
+  async function change(action: () => Promise<void>) {
+    await action()
+    setTicked(new Set())
+    setDialog(null)
+    // One from an earlier try, e.g. Make Billable, before a dialog's action worked.
     setError(null)
-    try {
-      await action()
-      setTicked(new Set())
-      setDialog(null)
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setBusy(false)
-    }
   }
   const ids = () => selected.map((s) => s.id)
   const flaggable = selected.filter((s) => !isFixedFee(s, hourly))
@@ -235,7 +229,9 @@ export function SessionLog(props: SessionLogProps) {
             <Button
               size="sm"
               disabled={busy || flaggable.every((s) => s.billable)}
-              onClick={() => void act(() => props.onUpdateMany(flaggableIds(), { billable: true }))}
+              onClick={() =>
+                void run(() => change(() => props.onUpdateMany(flaggableIds(), { billable: true })))
+              }
             >
               Make Billable
             </Button>
@@ -243,7 +239,9 @@ export function SessionLog(props: SessionLogProps) {
               size="sm"
               disabled={busy || flaggable.every((s) => !s.billable)}
               onClick={() =>
-                void act(() => props.onUpdateMany(flaggableIds(), { billable: false }))
+                void run(() =>
+                  change(() => props.onUpdateMany(flaggableIds(), { billable: false })),
+                )
               }
             >
               Make Non-Billable
@@ -257,7 +255,7 @@ export function SessionLog(props: SessionLogProps) {
           </div>
         )}
       </div>
-      {!dialog && <ErrorNote message={error} />}
+      <ErrorNote message={error} />
 
       {days.length === 0 && (
         <p className={styles.empty}>
@@ -364,26 +362,16 @@ export function SessionLog(props: SessionLogProps) {
           count={selected.length}
           projects={props.projects}
           clients={props.clients}
-          busy={busy}
-          error={error}
-          onMove={(projectId) => void act(() => props.onUpdateMany(ids(), { projectId }))}
-          onClose={() => {
-            setDialog(null)
-            setError(null)
-          }}
+          onMove={(projectId) => change(() => props.onUpdateMany(ids(), { projectId }))}
+          onClose={() => setDialog(null)}
         />
       )}
       {dialog === 'delete' && (
         <BulkDelete
           count={selected.length}
           ms={selected.reduce((n, s) => n + sessionDuration(s, now), 0)}
-          busy={busy}
-          error={error}
-          onDelete={() => void act(() => props.onDeleteMany(ids()))}
-          onClose={() => {
-            setDialog(null)
-            setError(null)
-          }}
+          onDelete={() => change(() => props.onDeleteMany(ids()))}
+          onClose={() => setDialog(null)}
         />
       )}
     </section>

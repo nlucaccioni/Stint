@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Back up all of Stint's data to one file, or restore one (SPEC.md §6 Backups).
 import { useState } from 'react'
-import { Button, Card, Dialog, useSubmit } from '@stint/ui'
+import { Button, Card, ConfirmDialog, useSubmit } from '@stint/ui'
 import type { BackupSummary } from '../../shared/api'
 import { api } from './api'
 import styles from './BackupSettings.module.css'
@@ -24,15 +24,6 @@ export function BackupSettings() {
     setRestoring(null)
     void api.cancelRestore()
   }
-
-  // On success Stint quits and starts again, so this page goes away.
-  const restore = () => run(() => api.restoreBackup())
-
-  const problem = error && (
-    <p className={settingsStyles.problem} role="alert">
-      {error}
-    </p>
-  )
 
   return (
     <Card title="Backups">
@@ -59,24 +50,26 @@ export function BackupSettings() {
           </Button>
         </p>
       )}
-      {!restoring && problem}
+      {error && (
+        <p className={settingsStyles.problem} role="alert">
+          {error}
+        </p>
+      )}
       {restoring && (
-        <Dialog title="Restore Backup?" onClose={cancel}>
-          <div className={styles.body}>
-            <p>{describeRestore(restoring)}</p>
-            <p>
-              Your current data is backed up first, so you can undo this by restoring that. Stint
-              restarts to finish.
-            </p>
-            {problem}
-            <div className={styles.actions}>
-              <Button onClick={cancel}>Cancel</Button>
-              <Button variant="danger" disabled={busy} onClick={() => void restore()}>
-                Restore Backup
-              </Button>
-            </div>
-          </div>
-        </Dialog>
+        <ConfirmDialog
+          title="Restore Backup?"
+          confirmLabel="Restore Backup"
+          danger
+          // On success Stint quits and starts again, so this page goes away.
+          onConfirm={() => api.restoreBackup()}
+          onClose={cancel}
+        >
+          <p>{describeRestore(restoring)}</p>
+          <p>
+            Your current data is backed up first, so you can undo this by restoring that. Stint
+            restarts to finish.
+          </p>
+        </ConfirmDialog>
       )}
     </Card>
   )

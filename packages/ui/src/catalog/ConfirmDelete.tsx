@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // "Are you sure?" for deleting a client or project from its ⋯ menu. Recorded time
 // is deleted with it; billed time blocks the delete, and Archive is offered.
-import { useState } from 'react'
 import { formatClock } from '@stint/core'
-import { Button } from '../components/Button'
-import { Dialog } from '../components/Dialog'
-import { errorMessage } from '../components/errorMessage'
-import { ErrorNote } from '../components/ErrorNote'
-import styles from '../components/Form.module.css'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 
 export interface DeleteTarget {
   kind: 'client' | 'project'
@@ -22,39 +17,23 @@ export interface DeleteTarget {
 }
 
 export function ConfirmDelete({ target, onClose }: { target: DeleteTarget; onClose: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const { kind, name } = target
-
-  async function run(action: () => Promise<unknown>) {
-    setBusy(true)
-    setError(null)
-    try {
-      await action()
-      onClose()
-    } catch (e) {
-      setError(errorMessage(e))
-      setBusy(false)
-    }
+  const thenClose = (action: () => Promise<unknown>) => async () => {
+    await action()
+    onClose()
   }
 
   if (target.hasBilledTime) {
     return (
-      <Dialog title={`Can't delete "${name}"`} onClose={onClose}>
-        <div className={styles.form}>
-          <p className={styles.note}>
-            This {kind} has billed time, which belongs to an invoice, so it can't be deleted.
-            Archive it instead to hide it.
-          </p>
-          <ErrorNote message={error} />
-          <div className={styles.actions}>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" disabled={busy} onClick={() => run(target.onArchive)}>
-              Archive
-            </Button>
-          </div>
-        </div>
-      </Dialog>
+      <ConfirmDialog
+        title={`Can't delete "${name}"`}
+        confirmLabel="Archive"
+        onConfirm={thenClose(target.onArchive)}
+        onClose={onClose}
+      >
+        This {kind} has billed time, which belongs to an invoice, so it can't be deleted. Archive it
+        instead to hide it.
+      </ConfirmDialog>
     )
   }
 
@@ -64,23 +43,18 @@ export function ConfirmDelete({ target, onClose }: { target: DeleteTarget; onClo
       : ''
   const sessions = target.sessionCount
   return (
-    <Dialog title={`Delete "${name}"${projects}?`} onClose={onClose}>
-      <div className={styles.form}>
-        <p className={styles.note}>
-          {sessions === 0
-            ? "This can't be undone."
-            : `${formatClock(target.recordedMs)} of recorded time (${sessions} session${
-                sessions === 1 ? '' : 's'
-              }) will be deleted too. This can't be undone.`}
-        </p>
-        <ErrorNote message={error} />
-        <div className={styles.actions}>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="danger" disabled={busy} onClick={() => run(target.onDelete)}>
-            Delete
-          </Button>
-        </div>
-      </div>
-    </Dialog>
+    <ConfirmDialog
+      title={`Delete "${name}"${projects}?`}
+      confirmLabel="Delete"
+      danger
+      onConfirm={thenClose(target.onDelete)}
+      onClose={onClose}
+    >
+      {sessions === 0
+        ? "This can't be undone."
+        : `${formatClock(target.recordedMs)} of recorded time (${sessions} session${
+            sessions === 1 ? '' : 's'
+          }) will be deleted too. This can't be undone.`}
+    </ConfirmDialog>
   )
 }
