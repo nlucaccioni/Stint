@@ -4,8 +4,9 @@
 // file to find the port and token, so the user never has to copy a token
 // anywhere (docs/protocol.md "Connecting").
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeJsonFile } from '../json-file'
 import { PROTOCOL_VERSION } from './protocol'
 
 export interface LocalApiConfig {
@@ -55,11 +56,7 @@ export function loadLocalApiConfig(dir: string, defaultPort: number): LocalApiCo
 }
 
 export function saveLocalApiConfig(dir: string, config: LocalApiConfig): void {
-  const path = join(dir, FILE)
-  const contents = JSON.stringify({ v: PROTOCOL_VERSION, ...config }, null, 2)
-  // Temp file + rename, so a reader never sees a half-written file. Mode 0o600:
-  // only this user can read the token (macOS; on Windows the user's AppData
-  // folder is already private to them).
-  writeFileSync(`${path}.tmp`, contents, { mode: 0o600 })
-  renameSync(`${path}.tmp`, path)
+  // Mode 0o600: only this user can read the token (macOS; on Windows the user's
+  // AppData folder is already private to them).
+  writeJsonFile(join(dir, FILE), { v: PROTOCOL_VERSION, ...config }, 0o600)
 }

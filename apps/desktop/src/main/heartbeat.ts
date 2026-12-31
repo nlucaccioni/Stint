@@ -3,8 +3,9 @@
 // so a timer that Stint didn't get to stop (a crash, power loss, or the OS ending
 // it during shutdown) can be ended close to when Stint actually went away
 // (SPEC.md §6). Device-local, like device.json: it never syncs.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeJsonFile } from './json-file'
 
 const FILE = 'heartbeat.json'
 
@@ -27,11 +28,8 @@ export function readHeartbeat(dir: string): number | null {
  * cut short by a crash may end up to a minute early. Returns whether it worked.
  */
 export function writeHeartbeat(dir: string, at: number): boolean {
-  // Temp file then rename, so a crash mid-write can't leave a half-written file.
-  const path = join(dir, FILE)
   try {
-    writeFileSync(`${path}.tmp`, JSON.stringify({ at }))
-    renameSync(`${path}.tmp`, path)
+    writeJsonFile(join(dir, FILE), { at })
     return true
   } catch (error) {
     console.warn('[heartbeat] write failed; will try again next minute', error)

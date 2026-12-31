@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Device-local settings (SPEC.md §5): belong to this machine, never sync, and
 // live in a JSON file in the app data folder, outside the database.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId } from '@stint/core'
 import { hotkeyActions, type HotkeyAction } from '../shared/hotkeys'
+import { writeJsonFile } from './json-file'
 
 export interface DeviceSettings {
   /** Identifies this machine in every record it writes. Created on first launch. */
@@ -41,10 +42,7 @@ export function loadDeviceSettings(dir: string): DeviceSettings {
 }
 
 export function saveDeviceSettings(dir: string, settings: DeviceSettings): void {
-  // Write to a temp file, then rename: a crash mid-write can't leave a half-written file.
-  const path = join(dir, FILE)
-  writeFileSync(`${path}.tmp`, JSON.stringify(settings, null, 2))
-  renameSync(`${path}.tmp`, path)
+  writeJsonFile(join(dir, FILE), settings)
 }
 
 /** Keep only well-formed hotkey overrides from the file. */
