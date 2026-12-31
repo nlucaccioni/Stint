@@ -42,6 +42,7 @@ import {
   resolveIdle,
   sessionsToCsv,
   splitSession,
+  stamp,
   start,
   stop,
   stopAt,
@@ -364,11 +365,6 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
     deps.onPreferencesChanged?.(getPreferences(db))
   }
 
-  function stamp() {
-    const { now, deviceId } = ctx()
-    return { updatedAt: now, deviceId }
-  }
-
   /** The computer's time zone, for budget periods. */
   function localZone(): string {
     return deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -477,7 +473,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
       existingClient(clientId)
       if (beforeId !== null) existingClient(beforeId)
       const sortKey = keyForMove(listClients(db), clientId, beforeId)
-      updateClient(db, clientId, { sortKey, ...stamp() })
+      updateClient(db, clientId, { sortKey, ...stamp(ctx()) })
       deps.onCatalogChanged?.()
       return existingClient(clientId)
     },
@@ -571,7 +567,7 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
         throw new StintError('not-found', "That project isn't under the same client.")
       }
       const sortKey = keyForMove(siblings, projectId, beforeId)
-      updateProject(db, projectId, { sortKey, ...stamp() })
+      updateProject(db, projectId, { sortKey, ...stamp(ctx()) })
       deps.onCatalogChanged?.()
       return existingProject(projectId)
     },
@@ -1025,8 +1021,8 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           'project',
           ctx(),
         )
-        updateProject(db, projectId, { deletedAt: ctx().now, ...stamp() })
-        deleteProjectBudgets(db, [projectId], stamp())
+        updateProject(db, projectId, { deletedAt: ctx().now, ...stamp(ctx()) })
+        deleteProjectBudgets(db, [projectId], stamp(ctx()))
         favoritesChanged = dropFavorites([projectId])
         return changes
       })
@@ -1050,9 +1046,9 @@ export function createApiHandlers(deps: ApiDeps): ApiHandlers {
           ctx(),
         )
         const now = ctx().now
-        for (const p of projectIds) updateProject(db, p, { deletedAt: now, ...stamp() })
-        deleteProjectBudgets(db, projectIds, stamp())
-        updateClient(db, clientId, { deletedAt: now, ...stamp() })
+        for (const p of projectIds) updateProject(db, p, { deletedAt: now, ...stamp(ctx()) })
+        deleteProjectBudgets(db, projectIds, stamp(ctx()))
+        updateClient(db, clientId, { deletedAt: now, ...stamp(ctx()) })
         favoritesChanged = dropFavorites(projectIds)
         return changes
       })

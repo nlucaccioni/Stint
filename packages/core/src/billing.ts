@@ -4,9 +4,15 @@
 // deliberate action. Like other core actions, these return changes to save.
 import { differenceInCalendarDays } from 'date-fns'
 import { tz } from '@date-fns/tz'
-import { insert, update, type ChangeContext, type SessionChange } from './changes'
+import {
+  insert,
+  newSyncFields,
+  stamp,
+  update,
+  type ChangeContext,
+  type SessionChange,
+} from './changes'
 import { StintError } from './errors'
-import { newId as defaultNewId } from './ids'
 import { isLocked, UNBILLED } from './lock'
 import {
   ALL_HOURLY,
@@ -357,11 +363,7 @@ export function createBatch(
   ctx: ChangeContext,
 ): BatchChanges {
   const batch: BillingBatch = {
-    id: (ctx.newId ?? defaultNewId)(),
-    createdAt: ctx.now,
-    updatedAt: ctx.now,
-    deviceId: ctx.deviceId,
-    deletedAt: null,
+    ...newSyncFields(ctx),
     clientId: input.clientId,
     rangeStart: input.range.start,
     rangeEnd: input.range.end,
@@ -609,7 +611,7 @@ export function unbillBatch(
     overage.hourly,
   )
   return {
-    batch: { ...batch, deletedAt: ctx.now, updatedAt: ctx.now, deviceId: ctx.deviceId },
+    batch: { ...batch, deletedAt: ctx.now, ...stamp(ctx) },
     sessions: sessions
       .filter((s) => s.billingBatchId === batch.id)
       .map((s) => update(ctx, s.id, UNBILLED)),
@@ -635,8 +637,7 @@ export function editBatch(
     ...(edits.note !== undefined ? { note: edits.note.trim() } : {}),
     ...(edits.billedAt !== undefined ? { billedAt: edits.billedAt } : {}),
     ...(edits.paidAt !== undefined ? { paidAt: edits.paidAt } : {}),
-    updatedAt: ctx.now,
-    deviceId: ctx.deviceId,
+    ...stamp(ctx),
   }
 }
 

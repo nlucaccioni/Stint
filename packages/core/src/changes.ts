@@ -3,7 +3,7 @@
 // which the desktop app applies in a single transaction. This keeps the rules
 // testable and lets web/sync reuse them later.
 import { newId as defaultNewId } from './ids'
-import type { Session } from './types'
+import type { Session, SyncFields } from './types'
 
 export type SessionPatch = Partial<Omit<Session, 'id' | 'createdAt'>>
 
@@ -18,24 +18,25 @@ export interface ChangeContext {
   newId?: () => string
 }
 
-export function update(ctx: ChangeContext, id: string, patch: SessionPatch): SessionChange {
-  return { kind: 'update', id, patch: { ...patch, updatedAt: ctx.now, deviceId: ctx.deviceId } }
+/** Sync fields for a changed record: when, and on which device. */
+export function stamp(ctx: ChangeContext): Pick<SyncFields, 'updatedAt' | 'deviceId'> {
+  return { updatedAt: ctx.now, deviceId: ctx.deviceId }
 }
 
-export function insert(
-  ctx: ChangeContext,
-  fields: Omit<Session, 'id' | 'createdAt' | 'updatedAt' | 'deviceId' | 'deletedAt'>,
-): SessionChange {
-  const id = (ctx.newId ?? defaultNewId)()
+/** Sync fields for a new record. */
+export function newSyncFields(ctx: ChangeContext): SyncFields {
   return {
-    kind: 'insert',
-    session: {
-      ...fields,
-      id,
-      createdAt: ctx.now,
-      updatedAt: ctx.now,
-      deviceId: ctx.deviceId,
-      deletedAt: null,
-    },
+    id: (ctx.newId ?? defaultNewId)(),
+    createdAt: ctx.now,
+    ...stamp(ctx),
+    deletedAt: null,
   }
+}
+
+export function update(ctx: ChangeContext, id: string, patch: SessionPatch): SessionChange {
+  return { kind: 'update', id, patch: { ...patch, ...stamp(ctx) } }
+}
+
+export function insert(ctx: ChangeContext, fields: Omit<Session, keyof SyncFields>): SessionChange {
+  return { kind: 'insert', session: { ...fields, ...newSyncFields(ctx) } }
 }

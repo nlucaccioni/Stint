@@ -8,9 +8,8 @@ import {
   planBudgetEdit,
   validBudgetTerms,
 } from './budget'
-import { newId as defaultNewId } from './ids'
 import { keyBetween } from './order'
-import type { ChangeContext } from './changes'
+import { newSyncFields, stamp, type ChangeContext } from './changes'
 import { StintError } from './errors'
 import { isLocked } from './lock'
 import { currencyDigits, isSupportedCurrency } from './money'
@@ -69,7 +68,7 @@ export function newClient(
   sortKey = keyBetween(null, null),
 ): Client {
   return {
-    ...syncFields(ctx),
+    ...newSyncFields(ctx),
     name: validName(input.name),
     sortKey,
     color: validColor(input.color),
@@ -100,7 +99,7 @@ export function newProject(
 ): { project: Project; budget: Budget | null } {
   const billingType = validBillingType(input.billingType ?? 'hourly')
   const project: Project = {
-    ...syncFields(ctx),
+    ...newSyncFields(ctx),
     clientId: input.clientId,
     name: validName(input.name),
     sortKey,
@@ -237,7 +236,7 @@ function newBudget(
   terms: BudgetTerms,
   ctx: ChangeContext,
 ): Budget {
-  return { ...budgetTerms(terms), ...syncFields(ctx), projectId, startsAt }
+  return { ...budgetTerms(terms), ...newSyncFields(ctx), projectId, startsAt }
 }
 
 function validBillingType(type: BillingType): BillingType {
@@ -245,10 +244,6 @@ function validBillingType(type: BillingType): BillingType {
     throw new StintError('invalid-budget', 'Unknown billing type.')
   }
   return type
-}
-
-function stamp(ctx: ChangeContext) {
-  return { updatedAt: ctx.now, deviceId: ctx.deviceId }
 }
 
 /**
@@ -301,16 +296,6 @@ export function currencyChange(
           ...stamp(ctx),
         },
       })),
-  }
-}
-
-function syncFields(ctx: ChangeContext) {
-  return {
-    id: (ctx.newId ?? defaultNewId)(),
-    createdAt: ctx.now,
-    updatedAt: ctx.now,
-    deviceId: ctx.deviceId,
-    deletedAt: null,
   }
 }
 
