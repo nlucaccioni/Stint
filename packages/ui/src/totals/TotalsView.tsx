@@ -26,6 +26,7 @@ import {
 import { History } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
+import { errorMessage } from '../components/errorMessage'
 import tableStyles from '../components/Table.module.css'
 import { DateRangePicker } from '../components/DateRangePicker'
 import { SessionFilterSelects } from '../components/SessionFilterSelects'
@@ -90,7 +91,7 @@ export function TotalsView(props: TotalsViewProps) {
       const result = await props.onExport()
       if (result.saved) setExportStatus({ kind: 'done', count: result.count })
     } catch (e) {
-      setExportStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) })
+      setExportStatus({ kind: 'error', message: errorMessage(e) })
     } finally {
       setExporting(false)
     }

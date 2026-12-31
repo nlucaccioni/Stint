@@ -16,6 +16,7 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { capInput } from './budgetFormat'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 
@@ -91,11 +92,7 @@ export function RestartBudget({ client, project, budget, onRestart, onClose }: R
             </Field>
           </div>
         </div>
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={styles.actions}>
           <Button variant="secondary" onClick={onClose}>
             Cancel

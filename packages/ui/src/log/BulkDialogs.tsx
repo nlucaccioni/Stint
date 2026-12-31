@@ -6,6 +6,7 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { Select, type SelectOption } from '../components/Select'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from '../components/Form.module.css'
 
 const sessionCount = (n: number) => `${n} ${n === 1 ? 'Session' : 'Sessions'}`
@@ -37,11 +38,7 @@ export function BulkMove(
         <Field label="Project">
           <Select value={projectId} options={options} onChange={setProjectId} />
         </Field>
-        {props.error && (
-          <p className={styles.error} role="alert">
-            {props.error}
-          </p>
-        )}
+        <ErrorNote message={props.error} />
         <div className={styles.actions}>
           <Button variant="secondary" onClick={props.onClose}>
             Cancel
@@ -66,11 +63,7 @@ export function BulkDelete(props: BulkDialogProps & { ms: number; onDelete: () =
         <p className={styles.note}>
           {formatClock(props.ms)} of recorded time will be deleted. This can&apos;t be undone.
         </p>
-        {props.error && (
-          <p className={styles.error} role="alert">
-            {props.error}
-          </p>
-        )}
+        <ErrorNote message={props.error} />
         <div className={styles.actions}>
           <Button variant="secondary" onClick={props.onClose}>
             Cancel

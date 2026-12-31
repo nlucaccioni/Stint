@@ -56,6 +56,8 @@ import { BudgetHistory } from './BudgetHistory'
 import { capText } from './budgetFormat'
 import { RestartBudget } from './RestartBudget'
 import { TimeStack } from './TimeStack'
+import { errorMessage } from '../components/errorMessage'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from './ClientsView.module.css'
 
 /** Suggested colors for new clients, cycled in order. All at full brightness, like every client color (see ColorPicker). */
@@ -179,7 +181,7 @@ export function ClientsView(props: ClientsViewProps) {
   /** For actions taken straight from the list (no form to show the error in). */
   function act(action: Promise<unknown>) {
     setError(null)
-    action.catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+    action.catch((e: unknown) => setError(errorMessage(e)))
   }
 
   function deleteTarget(name: string, kind: DeleteTarget['kind'], own: readonly Project[]) {
@@ -208,11 +210,7 @@ export function ClientsView(props: ClientsViewProps) {
         </div>
       </header>
 
-      {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote message={error} />
 
       {clients.length === 0 ? (
         <div className={styles.emptyState}>

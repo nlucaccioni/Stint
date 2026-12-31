@@ -5,6 +5,7 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { DateTimeInput } from '../components/TimeInput'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 
@@ -36,11 +37,7 @@ export function StopAtDialog({ startedAt, onSubmit, onClose }: StopAtDialogProps
         <Field label="Stopped At" hint={`Started ${new Date(startedAt).toLocaleString()}.`}>
           <DateTimeInput value={value} onChange={setValue} />
         </Field>
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={styles.actions}>
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={saving}>

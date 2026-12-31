@@ -13,6 +13,7 @@ import { ColorPicker } from '../components/ColorPicker'
 import { Dialog } from '../components/Dialog'
 import { Field } from '../components/Field'
 import { Select } from '../components/Select'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 
@@ -108,11 +109,7 @@ export function ClientForm({
             />
           </Field>
         </div>
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={styles.actions}>
           <Button variant="secondary" onClick={onClose}>
             Cancel

@@ -11,6 +11,7 @@ import type {
   ProjectInput,
 } from '@stint/core'
 import { api } from './api'
+import { errorMessage } from '@stint/ui'
 
 interface CatalogState {
   clients: Client[]
@@ -44,7 +45,7 @@ async function fetchCatalog(): Promise<CatalogState> {
       loadError: null,
     }
   } catch (e) {
-    return { ...initial, loaded: true, loadError: e instanceof Error ? e.message : String(e) }
+    return { ...initial, loaded: true, loadError: errorMessage(e) }
   }
 }
 

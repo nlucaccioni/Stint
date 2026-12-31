@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Local API that the MX Keypad plugin connects to (device-local, desktop only).
 import { useEffect, useState, type FormEvent } from 'react'
-import { Button, Card, Checkbox, Field, SavedNote, useSavedFlash } from '@stint/ui'
+import { Button, Card, Checkbox, Field, SavedNote, useSavedFlash, errorMessage } from '@stint/ui'
 import type { LocalApiStatus } from '../../shared/api'
 import { api, onEvent } from './api'
 import styles from './ShortcutSettings.module.css'
@@ -37,7 +37,7 @@ export function KeypadSettings() {
         setPort(String(s.port))
         saved.show('keypad')
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => setError(errorMessage(e)))
   }
 
   function savePort(e?: FormEvent) {

@@ -24,6 +24,7 @@ import { Dialog } from '../components/Dialog'
 import { DateInput } from '../components/DateInput'
 import { Field } from '../components/Field'
 import { useDragTick } from '../components/useDragTick'
+import { ErrorNote } from '../components/ErrorNote'
 import formStyles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 import { useNow } from '../components/useNow'
@@ -324,11 +325,7 @@ export function CreateBatchDialog(props: CreateBatchDialogProps) {
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
           </Field>
 
-          {error && (
-            <p className={formStyles.error} role="alert">
-              {error}
-            </p>
-          )}
+          <ErrorNote message={error} />
         </div>
         <div className={formStyles.actions}>
           <Button onClick={props.onClose}>Cancel</Button>

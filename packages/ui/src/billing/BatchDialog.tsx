@@ -25,6 +25,7 @@ import { Dialog } from '../components/Dialog'
 import { DateInput } from '../components/DateInput'
 import { Field } from '../components/Field'
 import { useDragTick } from '../components/useDragTick'
+import { ErrorNote } from '../components/ErrorNote'
 import formStyles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 import { useNow } from '../components/useNow'
@@ -338,11 +339,7 @@ export function BatchDialog(props: BatchDialogProps) {
                 {formatDay(day(billedOn), zone)}). Check the dates, or go ahead if that’s right.
               </p>
             )}
-            {error && (
-              <p className={formStyles.error} role="alert">
-                {error}
-              </p>
-            )}
+            <ErrorNote message={error} />
           </div>
           {/* Mark Paid / Unpaid on the left, the dialog's own actions on the right. */}
           <div className={styles.dialogActions}>

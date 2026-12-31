@@ -80,15 +80,6 @@
   color: var(--color-text-muted);
 }
 
-.error {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
-  color: var(--color-danger);
-  font-size: var(--text-sm);
-}
-
 .empty {
   padding: var(--space-6);
   border: 1px dashed var(--color-border);

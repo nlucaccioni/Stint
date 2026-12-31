@@ -3,6 +3,7 @@
 // question asked inside it could open out of sight.
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
+import { ErrorNote } from '../components/ErrorNote'
 import formStyles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 
@@ -22,11 +23,7 @@ export function UnbillBatch({ sessionCount, onConfirm, onClose }: UnbillBatchPro
           {sessionCount === 1 ? 'Its 1 session becomes' : `Its ${sessionCount} sessions become`}{' '}
           unbilled again, and this batch is deleted. Your tracked time isn’t deleted.
         </p>
-        {error && (
-          <p className={formStyles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={formStyles.actions}>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="danger" disabled={saving} onClick={() => void run(onConfirm)}>

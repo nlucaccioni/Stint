@@ -27,6 +27,7 @@ import { Checkbox, Field } from '../components/Field'
 import { Select } from '../components/Select'
 import { DateTimeInput, TimeInput } from '../components/TimeInput'
 import { DeleteAction } from '../catalog/DeleteAction'
+import { ErrorNote } from '../components/ErrorNote'
 import formStyles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 import { LOCK_REASON, monthNames, overageUnlockNote } from '../billing/overage'
@@ -146,11 +147,7 @@ function LockedSession(props: SessionDialogProps & { session: Session }) {
             },
           }}
         />
-        {error && (
-          <p className={formStyles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={formStyles.actions}>
           <Button onClick={props.onClose}>Close</Button>
         </div>
@@ -382,11 +379,7 @@ function EditableSession(props: SessionDialogProps) {
           </div>
         )}
 
-        {error && (
-          <p className={formStyles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={formStyles.actions}>
           <Button onClick={props.onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={saving || !projectId}>

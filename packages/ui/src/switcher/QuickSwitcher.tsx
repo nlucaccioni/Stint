@@ -11,6 +11,7 @@ import {
   type Project,
   type Session,
 } from '@stint/core'
+import { errorMessage } from '../components/errorMessage'
 import styles from './QuickSwitcher.module.css'
 
 export interface QuickSwitcherProps {
@@ -80,7 +81,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
       else await props.onToggle(row.id)
       props.onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorMessage(e))
     }
   }
 

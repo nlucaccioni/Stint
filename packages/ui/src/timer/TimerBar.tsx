@@ -6,6 +6,7 @@ import { IconButton } from '../components/IconButton'
 import { Timer } from 'lucide-react'
 import { StopAtDialog } from './StopAtDialog'
 import { useNow } from '../components/useNow'
+import { errorMessage } from '../components/errorMessage'
 import styles from './TimerBar.module.css'
 
 export interface TimerBarProps {
@@ -70,7 +71,7 @@ export function TimerBar({ running, project, client, onStop, onStopAt }: TimerBa
 
   function stopNow() {
     setError(null)
-    onStop().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+    onStop().catch((e: unknown) => setError(errorMessage(e)))
   }
 
   // The clock and buttons are always shown (disabled while idle) so nothing moves

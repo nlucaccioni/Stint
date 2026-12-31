@@ -12,6 +12,8 @@ import { Field } from '../components/Field'
 import { SavedNote, useSavedFlash } from '../components/SavedNote'
 import { Select } from '../components/Select'
 import { RoundingFields } from '../billing/RoundingFields'
+import { errorMessage } from '../components/errorMessage'
+import { ErrorNote } from '../components/ErrorNote'
 import formStyles from '../components/Form.module.css'
 import styles from './SettingsView.module.css'
 
@@ -67,8 +69,7 @@ export function SettingsView({ preferences, projects, clients, onSave }: Setting
     setErrors((errs) => ({ ...errs, [key]: undefined }))
     onSave({ [key]: value }).then(
       () => saved.show(SECTION[key]),
-      (e: unknown) =>
-        setErrors((errs) => ({ ...errs, [key]: e instanceof Error ? e.message : String(e) })),
+      (e: unknown) => setErrors((errs) => ({ ...errs, [key]: errorMessage(e) })),
     )
   }
 
@@ -180,11 +181,7 @@ export function SettingsView({ preferences, projects, clients, onSave }: Setting
               save('favorites', next)
             }}
           />
-          {errors.favorites && (
-            <p className={formStyles.error} role="alert">
-              {errors.favorites}
-            </p>
-          )}
+          <ErrorNote message={errors.favorites} />
         </Card>
       </div>
     </section>

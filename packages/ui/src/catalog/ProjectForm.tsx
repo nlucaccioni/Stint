@@ -30,6 +30,7 @@ import { Dialog } from '../components/Dialog'
 import { CheckBox, Checkbox, Field } from '../components/Field'
 import { Select } from '../components/Select'
 import { capInput } from './budgetFormat'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 
@@ -287,11 +288,7 @@ export function ProjectForm({
               : `Make ${project.name}'s ${time} of unbilled time non-billable too?`}{' '}
             Billed time doesn't change.
           </p>
-          {error && (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
-          )}
+          <ErrorNote message={error} />
           <div className={styles.actions}>
             <Button variant="secondary" disabled={saving} onClick={() => save(false)}>
               {billable ? 'Keep Non-Billable' : 'Keep Billable'}
@@ -479,11 +476,7 @@ export function ProjectForm({
         )}
         {note && <p className={styles.note}>{note}</p>}
 
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={styles.actions}>
           <Button variant="secondary" onClick={onClose}>
             Cancel

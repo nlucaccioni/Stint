@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settings that belong to this computer rather than syncing (desktop only).
 import { useEffect, useState } from 'react'
-import { Card, Checkbox, SavedNote, useSavedFlash } from '@stint/ui'
+import { Card, Checkbox, SavedNote, useSavedFlash, errorMessage } from '@stint/ui'
 import type { LaunchAtLogin } from '../../shared/api'
 import { api } from './api'
 import styles from './ShortcutSettings.module.css'
@@ -29,7 +29,7 @@ export function SystemSettings() {
         setLogin(l)
         saved.show('system')
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => setError(errorMessage(e)))
   }
 
   return (

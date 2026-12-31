@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Shown when the user comes back after being away while a timer ran.
-import { useState } from 'react'
 import { formatClock, toLocalParts, type IdleChoice } from '@stint/core'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
-import formStyles from '../components/Form.module.css'
+import { useSubmit } from '../components/useSubmit'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from './IdleDialog.module.css'
 
 export interface IdleDialogProps {
@@ -16,21 +16,14 @@ export interface IdleDialogProps {
 }
 
 export function IdleDialog(props: IdleDialogProps) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { saving: busy, error, run } = useSubmit()
   const from = toLocalParts(props.idleStartedAt, props.zone).time
   const to = toLocalParts(props.returnedAt, props.zone).time
 
-  async function choose(choice: IdleChoice) {
-    setBusy(true)
-    setError(null)
-    try {
+  const choose = (choice: IdleChoice) =>
+    run(async () => {
       await props.onChoose(choice)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      setBusy(false)
-    }
-  }
+    })
 
   return (
     // Closing without choosing (Escape) keeps the time, the option that loses nothing.
@@ -39,11 +32,7 @@ export function IdleDialog(props: IdleDialogProps) {
         From {from} to {to} ({formatClock(props.returnedAt - props.idleStartedAt)}), while the timer
         for <strong>{props.projectName}</strong> kept running.
       </p>
-      {error && (
-        <p className={formStyles.error} role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorNote message={error} />
       <div className={styles.choices}>
         <Button variant="primary" disabled={busy} onClick={() => void choose('keep')}>
           Keep the Time

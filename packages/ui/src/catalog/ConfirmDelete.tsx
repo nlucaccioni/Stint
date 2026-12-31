@@ -5,6 +5,8 @@ import { useState } from 'react'
 import { formatClock } from '@stint/core'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
+import { errorMessage } from '../components/errorMessage'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from '../components/Form.module.css'
 
 export interface DeleteTarget {
@@ -31,7 +33,7 @@ export function ConfirmDelete({ target, onClose }: { target: DeleteTarget; onClo
       await action()
       onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorMessage(e))
       setBusy(false)
     }
   }
@@ -44,11 +46,7 @@ export function ConfirmDelete({ target, onClose }: { target: DeleteTarget; onClo
             This {kind} has billed time, which belongs to an invoice, so it can't be deleted.
             Archive it instead to hide it.
           </p>
-          {error && (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
-          )}
+          <ErrorNote message={error} />
           <div className={styles.actions}>
             <Button onClick={onClose}>Cancel</Button>
             <Button variant="primary" disabled={busy} onClick={() => run(target.onArchive)}>
@@ -75,11 +73,7 @@ export function ConfirmDelete({ target, onClose }: { target: DeleteTarget; onClo
                 sessions === 1 ? '' : 's'
               }) will be deleted too. This can't be undone.`}
         </p>
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={styles.actions}>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="danger" disabled={busy} onClick={() => run(target.onDelete)}>

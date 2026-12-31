@@ -6,6 +6,7 @@ import { formatClock, type EarlierTime } from '@stint/core'
 import { formatDay } from '../billing/format'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 
@@ -28,11 +29,7 @@ export function CountEarlierTime({ earlier, zone, onConfirm, onClose }: CountEar
           {earlier.removesBudget && ' The earlier budget is removed from Budget History.'} Your
           tracked time doesn’t change.
         </p>
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorNote message={error} />
         <div className={styles.actions}>
           <Button variant="secondary" onClick={onClose}>
             Cancel

@@ -34,15 +34,6 @@
   min-width: 61px;
 }
 
-.error {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
-  color: var(--color-danger);
-  font-size: var(--text-sm);
-}
-
 .actions {
   display: flex;
   justify-content: flex-end;

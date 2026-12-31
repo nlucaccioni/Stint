@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useState } from 'react'
+import { errorMessage } from './errorMessage'
 
 /** Runs an async submit, tracking "saving" and turning thrown errors into a message. */
 export function useSubmit() {
@@ -12,7 +13,7 @@ export function useSubmit() {
     try {
       await fn()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorMessage(e))
     } finally {
       setSaving(false)
     }

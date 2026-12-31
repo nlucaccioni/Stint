@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useState } from 'react'
 import { Button } from '../components/Button'
+import { errorMessage } from '../components/errorMessage'
 import styles from '../components/Form.module.css'
 
 export interface Deletion {
@@ -55,7 +56,7 @@ export function DeleteAction({
     try {
       await deletion.onDelete()
     } catch (e) {
-      onError(e instanceof Error ? e.message : String(e))
+      onError(errorMessage(e))
       setConfirming(false)
     } finally {
       setBusy(false)

@@ -36,6 +36,8 @@ import { SessionFilterSelects } from '../components/SessionFilterSelects'
 import { useNow } from '../components/useNow'
 import { monthNames } from '../billing/overage'
 import { BulkDelete, BulkMove } from './BulkDialogs'
+import { errorMessage } from '../components/errorMessage'
+import { ErrorNote } from '../components/ErrorNote'
 import styles from './SessionLog.module.css'
 
 const PERIOD_CHIPS: { period: Period; offset: number; label: string }[] = [
@@ -118,7 +120,7 @@ export function SessionLog(props: SessionLogProps) {
       setTicked(new Set())
       setDialog(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorMessage(e))
     } finally {
       setBusy(false)
     }
@@ -255,11 +257,7 @@ export function SessionLog(props: SessionLogProps) {
           </div>
         )}
       </div>
-      {error && !dialog && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
-      )}
+      {!dialog && <ErrorNote message={error} />}
 
       {days.length === 0 && (
         <p className={styles.empty}>
