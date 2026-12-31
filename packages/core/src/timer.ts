@@ -3,6 +3,7 @@
 // endedAt = null. Every action takes that session (or null) and returns changes.
 import { insert, update, type ChangeContext, type SessionChange } from './changes'
 import { StintError } from './errors'
+import { UNBILLED } from './lock'
 import type { Project, Session } from './types'
 
 type TimerProject = Pick<Project, 'id' | 'billableByDefault'>
@@ -14,9 +15,7 @@ function startNew(project: TimerProject, ctx: ChangeContext): SessionChange {
     endedAt: null,
     note: '',
     billable: project.billableByDefault,
-    billingBatchId: null,
-    billedRateCents: null,
-    billedOverage: false,
+    ...UNBILLED,
     source: 'timer',
   })
 }

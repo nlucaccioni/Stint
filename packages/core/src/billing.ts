@@ -7,7 +7,7 @@ import { tz } from '@date-fns/tz'
 import { insert, update, type ChangeContext, type SessionChange } from './changes'
 import { StintError } from './errors'
 import { newId as defaultNewId } from './ids'
-import { isLocked } from './lock'
+import { isLocked, UNBILLED } from './lock'
 import {
   ALL_HOURLY,
   isOverageBilled,
@@ -476,9 +476,7 @@ function splitTo(s: Session, span: TimeRange, ctx: ChangeContext): SessionChange
       endedAt,
       note: s.note,
       billable: s.billable,
-      billingBatchId: null,
-      billedRateCents: null,
-      billedOverage: false,
+      ...UNBILLED,
       source: 'split',
     })
   return [
@@ -538,8 +536,6 @@ function assertNoLaterOverage(
   }
 }
 
-const UNLOCKED = { billingBatchId: null, billedRateCents: null, billedOverage: false }
-
 /**
  * Take a session out of its batch so it can be edited again. A session billed as
  * a month's overage takes the whole month with it (every session of that month
@@ -557,7 +553,7 @@ export function unlockSession(
   if (!isLocked(session)) throw new StintError('not-locked', 'This session isn’t billed.')
   const released = unlockedTogether(session, sessions, hourly)
   assertNoLaterOverage(released, sessions, hourly)
-  return released.map((s) => update(ctx, s.id, UNLOCKED))
+  return released.map((s) => update(ctx, s.id, UNBILLED))
 }
 
 /**
@@ -616,7 +612,7 @@ export function unbillBatch(
     batch: { ...batch, deletedAt: ctx.now, updatedAt: ctx.now, deviceId: ctx.deviceId },
     sessions: sessions
       .filter((s) => s.billingBatchId === batch.id)
-      .map((s) => update(ctx, s.id, UNLOCKED)),
+      .map((s) => update(ctx, s.id, UNBILLED)),
   }
 }
 
