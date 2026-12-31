@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { formatClock, sessionDuration, toLocalParts, type Project, type Session } from '@stint/core'
 import { CheckInput } from '../components/Field'
 import type { DragTick } from '../components/useDragTick'
-import { formatDay } from './format'
+import { formatDay } from '../components/dates'
 import styles from './BillingView.module.css'
 
 /** One session in a batch list: date, times, project, note, duration. */

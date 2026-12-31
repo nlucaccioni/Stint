@@ -53,14 +53,6 @@
 }
 
 /* The client's dot, with a soft glow in its color. */
-.swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--client-color);
-  box-shadow: 0 0 34px 0 var(--client-color);
-}
 
 /* Shared by the batch dialogs */
 .sessions {
@@ -331,9 +323,7 @@
   background: var(--color-surface);
   color: var(--color-text);
   font-size: var(--text-sm);
-  box-shadow:
-    0 12px 16px -4px rgb(0 0 0 / 0.35),
-    0 4px 6px -2px rgb(0 0 0 / 0.2);
+  box-shadow: var(--shadow-popup);
 }
 
 .roundingPanel:popover-open {

@@ -3,10 +3,10 @@
 // its projects indented under it, where several of one client's projects can be
 // ticked. Looks and behaves like Select (a native popover, arrow keys), but stays
 // open while you tick.
-import type { CSSProperties } from 'react'
 import { Check, ChevronDown, Minus } from 'lucide-react'
 import type { Client, Project } from '@stint/core'
 import { useListKeys, usePopover } from '../components/usePopover'
+import { ClientDot } from '../components/ClientDot'
 import styles from '../components/Select.module.css'
 
 export interface ProjectChoice {
@@ -62,7 +62,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
         {...trigger}
       >
         <span className={styles.value}>
-          {current && <Dot color={current.client.color} />}
+          {current && <ClientDot size="sm" color={current.client.color} />}
           {current?.client.name}
           {current && (
             <span className={styles.summary}>
@@ -98,7 +98,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
               onClick={() => pickClient(option)}
             >
               <span className={styles.label} title={option.client.name}>
-                <Dot color={option.client.color} />
+                <ClientDot size="sm" color={option.client.color} />
                 {option.client.name}
               </span>
               {all ? (
@@ -141,10 +141,4 @@ function summarize(projects: readonly Project[], ids: ReadonlySet<string>): stri
   if (picked.length === projects.length && projects.length > 1) return 'All Projects'
   if (picked.length > 2) return `${picked.length} Projects`
   return picked.map((p) => p.name).join(', ')
-}
-
-function Dot({ color }: { color: string }) {
-  return (
-    <span className={styles.dot} style={{ '--dot-color': color } as CSSProperties} aria-hidden />
-  )
 }

@@ -2,7 +2,7 @@
 // The Time tab (SPEC.md §6 "Time tab"): recorded time for a range, filtered by
 // client/project and billing state, grouped by day (newest first). Click a row to
 // edit it, or tick several to change them together.
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ALL_HOURLY,
   ALL_TIME_RANGE,
@@ -38,6 +38,8 @@ import { monthNames } from '../billing/overage'
 import { BulkDelete, BulkMove } from './BulkDialogs'
 import { useSubmit } from '../components/useSubmit'
 import { ErrorNote } from '../components/ErrorNote'
+import { ClientDot } from '../components/ClientDot'
+import { formatDayRange } from '../components/dates'
 import styles from './SessionLog.module.css'
 
 const PERIOD_CHIPS: { period: Period; offset: number; label: string }[] = [
@@ -145,7 +147,7 @@ export function SessionLog(props: SessionLogProps) {
       <header className={styles.header}>
         <h1 className={styles.heading}>Time</h1>
         <span className={styles.range}>
-          {selection.kind === 'all' ? 'All Time' : rangeLabel(props.range, zone)}
+          {selection.kind === 'all' ? 'All Time' : formatDayRange(props.range, zone)}
         </span>
         <span className={styles.spacer} />
         <span className={styles.total}>
@@ -305,11 +307,7 @@ export function SessionLog(props: SessionLogProps) {
                     )}
                   </span>
                   <button type="button" className={styles.row} onClick={() => props.onEdit(s)}>
-                    <span
-                      className={styles.swatch}
-                      style={{ '--client-color': client?.color } as CSSProperties}
-                      aria-hidden
-                    />
+                    <ClientDot color={client?.color} />
                     <span className={styles.what}>
                       <span className={styles.project}>
                         {project?.name ?? 'Unknown project'}
@@ -376,19 +374,6 @@ export function SessionLog(props: SessionLogProps) {
       )}
     </section>
   )
-}
-
-/** "Nov 3, 2026 – Nov 9, 2026", or one date for a single day. */
-function rangeLabel(range: TimeRange, zone: string): string {
-  const fmt = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: zone,
-  })
-  const first = fmt.format(range.start)
-  const last = fmt.format(range.end - 1)
-  return first === last ? first : `${first} – ${last}`
 }
 
 function dayLabel(dayStart: number, zone: string, now: number): string {

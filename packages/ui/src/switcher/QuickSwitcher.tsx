@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Command-palette style switcher: type to find a project, Enter to start it
 // (or switch to it, or stop it if it's already running).
-import { useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
 import { Search, Square, Star } from 'lucide-react'
 import {
   canTakeTime,
@@ -12,6 +12,7 @@ import {
   type Session,
 } from '@stint/core'
 import { errorMessage } from '../components/errorMessage'
+import { ClientDot } from '../components/ClientDot'
 import styles from './QuickSwitcher.module.css'
 
 export interface QuickSwitcherProps {
@@ -143,11 +144,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
               {row.kind === 'stop' ? (
                 <Square size={12} fill="currentColor" className={styles.stopIcon} aria-hidden />
               ) : (
-                <span
-                  className={styles.swatch}
-                  style={{ '--client-color': row.client.color } as CSSProperties}
-                  aria-hidden
-                />
+                <ClientDot color={row.client.color} />
               )}
               <span className={styles.label}>
                 {row.kind === 'stop' ? (

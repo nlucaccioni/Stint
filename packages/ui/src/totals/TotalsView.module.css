@@ -85,14 +85,6 @@
 }
 
 /* The client's dot, with a soft glow in its color (as on Billing). */
-.swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--client-color);
-  box-shadow: 0 0 34px 0 var(--client-color);
-}
 
 .tileValue[data-several] {
   font-size: var(--text-lg);

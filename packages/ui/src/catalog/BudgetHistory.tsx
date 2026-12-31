@@ -16,6 +16,7 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { Tag } from '../components/Tag'
 import { capText, overageText } from './budgetFormat'
+import { formatDate } from '../components/dates'
 import formStyles from '../components/Form.module.css'
 import styles from './BudgetHistory.module.css'
 
@@ -201,20 +202,10 @@ function overUnder(row: BudgetUsage, currency: string): string {
  * with the year when it isn't this year's.
  */
 function dateLabeler(zone: string, now: number): (row: BudgetUsage) => string {
-  const short = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    timeZone: zone,
-  })
-  const long = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: zone,
-  })
   const ymd = (ms: number) => toLocalParts(ms, zone).date // "2026-11-30"
   const thisYear = ymd(now).slice(0, 4)
-  const label = (ms: number) => (ymd(ms).startsWith(thisYear) ? short : long).format(ms)
+  const label = (ms: number) =>
+    formatDate(ms, zone, ymd(ms).startsWith(thisYear) ? 'shortDay' : 'day')
   return (row) => {
     const { start, end } = row.range
     if (end === Infinity) return `Since ${label(start)}`
@@ -222,6 +213,6 @@ function dateLabeler(zone: string, now: number): (row: BudgetUsage) => string {
     const last = ymd(end - 1)
     if (first.slice(0, 7) !== last.slice(0, 7)) return `${label(start)} – ${label(end - 1)}`
     const year = last.startsWith(thisYear) ? '' : `, ${last.slice(0, 4)}`
-    return `${short.format(start)} – ${Number(last.slice(8))}${year}`
+    return `${formatDate(start, zone, 'shortDay')} – ${Number(last.slice(8))}${year}`
   }
 }

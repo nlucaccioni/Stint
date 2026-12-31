@@ -31,6 +31,7 @@ import { CheckBox, Checkbox, Field } from '../components/Field'
 import { Select } from '../components/Select'
 import { capInput } from './budgetFormat'
 import { ErrorNote } from '../components/ErrorNote'
+import { formatDate } from '../components/dates'
 import styles from '../components/Form.module.css'
 import { useSubmit } from '../components/useSubmit'
 
@@ -235,11 +236,7 @@ export function ProjectForm({
         ? 'Ends the budget today. Budget History keeps it.'
         : 'Starts a new budget today. Earlier time keeps the old terms.'
     }
-    const date = new Intl.DateTimeFormat(undefined, {
-      month: 'short',
-      day: 'numeric',
-      timeZone: zone,
-    }).format(plan.startsAt)
+    const date = formatDate(plan.startsAt, zone, 'shortDay')
     return removed
       ? `Ends the budget from ${date}, the start of this period. Budget History keeps earlier periods.`
       : `Applies from ${date}, the start of this period. Earlier periods keep their terms.`

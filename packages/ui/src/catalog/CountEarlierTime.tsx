@@ -3,8 +3,8 @@
 // budget counts the time tracked before it started, toward the one-off budget
 // before it, and that earlier budget is removed.
 import { formatClock, type EarlierTime } from '@stint/core'
-import { formatDay } from '../billing/format'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { formatDay } from '../components/dates'
 
 export interface CountEarlierTimeProps {
   earlier: EarlierTime

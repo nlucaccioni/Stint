@@ -2,9 +2,10 @@
 // A dropdown styled to the design (native <select> lists are drawn by the OS).
 //
 // The list is a native popover (see usePopover). Arrow keys move through the options.
-import { useRef, type CSSProperties } from 'react'
+import { useRef } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { useListKeys, usePopover } from './usePopover'
+import { ClientDot } from './ClientDot'
 import styles from './Select.module.css'
 
 export interface SelectOption<T extends string | number> {
@@ -66,7 +67,7 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
         {...trigger}
       >
         <span className={styles.value}>
-          {selected?.color && <Dot color={selected.color} />}
+          {selected?.color && <ClientDot size="sm" color={selected.color} />}
           {selected?.label ?? <span className={styles.placeholder}>{props.placeholder}</span>}
         </span>
         <ChevronDown className={styles.chevron} aria-hidden />
@@ -97,7 +98,7 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
             onClick={() => choose(o.value)}
           >
             <span className={styles.label} title={o.label}>
-              {o.color && <Dot color={o.color} />}
+              {o.color && <ClientDot size="sm" color={o.color} />}
               {o.label}
             </span>
             {o.value === value && <Check className={styles.check} aria-hidden />}
@@ -105,11 +106,5 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
         ])}
       </div>
     </>
-  )
-}
-
-function Dot({ color }: { color: string }) {
-  return (
-    <span className={styles.dot} style={{ '--dot-color': color } as CSSProperties} aria-hidden />
   )
 }

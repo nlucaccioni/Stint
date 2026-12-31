@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Totals for a chosen date range: headline figures, a client → project breakdown,
 // and time per day. Everything is computed from sessions (core), never stored.
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
   ALL_HOURLY,
   computeTotals,
@@ -27,6 +27,8 @@ import { History } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { errorMessage } from '../components/errorMessage'
+import { ClientDot } from '../components/ClientDot'
+import { formatDayRange } from '../components/dates'
 import tableStyles from '../components/Table.module.css'
 import { DateRangePicker } from '../components/DateRangePicker'
 import { SessionFilterSelects } from '../components/SessionFilterSelects'
@@ -123,7 +125,7 @@ export function TotalsView(props: TotalsViewProps) {
         <span className={styles.range}>
           {selection.kind === 'preset' && selection.preset === 'allTime'
             ? 'All Time'
-            : rangeLabel(range, zone)}
+            : formatDayRange(range, zone)}
         </span>
         <span className={styles.spacer} />
         {/* The client/project and billing filters, beside Export (which follows them). */}
@@ -323,11 +325,7 @@ function Tile({ label, value }: { label: string; value: string | string[] }) {
 function Name({ color, children }: { color: string | undefined; children: ReactNode }) {
   return (
     <span className={styles.name}>
-      <span
-        className={styles.swatch}
-        style={{ '--client-color': color } as CSSProperties}
-        aria-hidden
-      />
+      <ClientDot color={color} />
       {children}
     </span>
   )
@@ -337,18 +335,6 @@ function Name({ color, children }: { color: string | undefined; children: ReactN
 function amountsLabel(amounts: readonly Money[]): string {
   if (amounts.length === 0) return '—'
   return amounts.map((m) => formatMoney(m.cents, m.currency)).join(' + ')
-}
-
-function rangeLabel(range: TimeRange, zone: string): string {
-  const fmt = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: zone,
-  })
-  const first = fmt.format(range.start)
-  const last = fmt.format(range.end - 1)
-  return first === last ? first : `${first} – ${last}`
 }
 
 function dayLabel(dayStart: number, zone: string): string {

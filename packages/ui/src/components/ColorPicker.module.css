@@ -30,9 +30,7 @@
   border-radius: 8px;
   background: var(--color-surface);
   color: var(--color-text);
-  box-shadow:
-    0 12px 16px -4px rgb(0 0 0 / 0.35),
-    0 4px 6px -2px rgb(0 0 0 / 0.2);
+  box-shadow: var(--shadow-popup);
 }
 
 .panel:popover-open {

@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dot-color);
+  box-shadow: 0 0 34px 0 var(--dot-color);
+}
+
+.dot[data-size='sm'] {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--dot-color);
+  box-shadow: 0 0 8px 0 color-mix(in srgb, var(--dot-color) 60%, transparent);
+  vertical-align: 1px;
+}

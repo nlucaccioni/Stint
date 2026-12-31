@@ -39,6 +39,9 @@
   /* Fully rounded ends for pill buttons, tabs and tags. */
   --radius-pill: 999px;
 
+  /* Dropdown lists, the calendar, and other panels that open beside their button. */
+  --shadow-popup: 0 12px 16px -4px rgb(0 0 0 / 0.35), 0 4px 6px -2px rgb(0 0 0 / 0.2);
+
   --color-bg: #161616;
   --color-surface: #202020;
   /* Client cards: the surface at 75% (60% while running), so a running client's

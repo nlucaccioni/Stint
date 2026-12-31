@@ -12,6 +12,7 @@ import {
   type Session,
   unlockedTogether,
 } from '@stint/core'
+import { formatDate } from '../components/dates'
 import styles from './BillingView.module.css'
 
 /** What the Billing dialogs need to offer and show overage months. */
@@ -27,25 +28,10 @@ export interface OverageContext {
 export const LOCK_REASON =
   'including time within the included hours, so the overage can’t change after it’s billed'
 
-// Month formatters per zone, made once: the Session Log names months on every render.
-const formatters = new Map<string, { month: Intl.DateTimeFormat; monthYear: Intl.DateTimeFormat }>()
-
 /** "November", or "November 2025" outside the current year. */
 export function monthName(start: number, zone: string, now: number): string {
-  let f = formatters.get(zone)
-  if (!f) {
-    f = {
-      month: new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: zone }),
-      monthYear: new Intl.DateTimeFormat(undefined, {
-        month: 'long',
-        year: 'numeric',
-        timeZone: zone,
-      }),
-    }
-    formatters.set(zone, f)
-  }
   const year = (ms: number) => toLocalParts(ms, zone).date.slice(0, 4)
-  return (year(start) === year(now) ? f.month : f.monthYear).format(start)
+  return formatDate(start, zone, year(start) === year(now) ? 'month' : 'monthYear')
 }
 
 /** "November", "October and November", "September, October and November". */

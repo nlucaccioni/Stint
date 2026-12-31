@@ -2,7 +2,7 @@
 // The Billing tab: what's unbilled per client (hourly time and finished months'
 // retainer overage), batches waiting for payment, and paid history. All figures
 // are derived from sessions (core), never stored.
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState } from 'react'
 import {
   batchZone,
   billingSummary,
@@ -21,11 +21,13 @@ import {
 } from '@stint/core'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
+import { ClientDot } from '../components/ClientDot'
+import { formatDay } from '../components/dates'
 import tableStyles from '../components/Table.module.css'
 import { useNow } from '../components/useNow'
 import { BatchDialog, type BatchDialogActions } from './BatchDialog'
 import { CreateBatchDialog, type BillTarget, type NewBatchValues } from './CreateBatchDialog'
-import { amountLabel, formatDay } from './format'
+import { amountLabel } from './format'
 import type { OverageContext } from './overage'
 import styles from './BillingView.module.css'
 
@@ -308,11 +310,7 @@ function BatchTable(props: {
 function ClientName({ client, sub }: { client: Client | undefined; sub?: string }) {
   return (
     <span className={styles.name}>
-      <span
-        className={styles.swatch}
-        style={{ '--client-color': client?.color } as CSSProperties}
-        aria-hidden
-      />
+      <ClientDot color={client?.color} />
       <span className={styles.nameLines}>
         {client?.name ?? 'Unknown Client'}
         {sub && <span className={styles.projects}>{sub}</span>}
