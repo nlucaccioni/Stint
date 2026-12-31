@@ -112,13 +112,13 @@ export function BatchDialog(props: BatchDialogProps) {
   }
 
   /**
-   * Mark Paid / Mark Unpaid close the dialog, like Save Details. They save the
-   * details too, so nothing typed before the click is lost. (A function, so a bad
-   * Paid On date is reported by run like any other error.)
+   * Save Details, Mark Paid and Mark Unpaid all save the details and close, so
+   * nothing typed before the click is lost. (A function, so a bad Paid On date is
+   * reported by run like any other error.)
    */
-  function setPaid(paidAt: () => number | null) {
+  function saveAndClose(paid: () => Pick<BatchEdits, 'paidAt'>) {
     void run(async () => {
-      await props.onUpdateBatch(batch.id, { ...details(), paidAt: paidAt() })
+      await props.onUpdateBatch(batch.id, { ...details(), ...paid() })
       props.onClose()
     })
   }
@@ -159,24 +159,17 @@ export function BatchDialog(props: BatchDialogProps) {
     })
   }
 
-  const marksPaid = !isPaid && paidOnChanged
-  const goingAhead = paidBeforeBilled && (isPaid || marksPaid)
-  const saveLabel = marksPaid
-    ? `Save as Paid${goingAhead ? ' Anyway' : ''}`
-    : goingAhead
-      ? 'Save Anyway'
-      : 'Save Details'
+  // Choosing a date on an unpaid batch marks it paid when saved; the button says so.
+  let saveLabel = 'Save Details'
+  if (!isPaid && paidOnChanged) {
+    saveLabel = paidBeforeBilled ? 'Save as Paid Anyway' : 'Save as Paid'
+  } else if (isPaid && paidBeforeBilled) {
+    saveLabel = 'Save Anyway'
+  }
 
   function save(e: FormEvent) {
     e.preventDefault()
-    void run(async () => {
-      await props.onUpdateBatch(batch.id, {
-        ...details(),
-        // Choosing a date on an unpaid batch marks it paid; the button says so.
-        ...(paidOnChanged ? { paidAt: day(paidOn) } : {}),
-      })
-      props.onClose()
-    })
+    saveAndClose(() => (paidOnChanged ? { paidAt: day(paidOn) } : {}))
   }
 
   return (
@@ -354,9 +347,12 @@ export function BatchDialog(props: BatchDialogProps) {
           {/* Mark Paid / Unpaid on the left, the dialog's own actions on the right. */}
           <div className={styles.dialogActions}>
             {isPaid ? (
-              <Button onClick={() => setPaid(() => null)}>Mark Unpaid</Button>
+              <Button onClick={() => saveAndClose(() => ({ paidAt: null }))}>Mark Unpaid</Button>
             ) : (
-              <Button variant="success" onClick={() => setPaid(() => day(paidOn))}>
+              <Button
+                variant="success"
+                onClick={() => saveAndClose(() => ({ paidAt: day(paidOn) }))}
+              >
                 {paidBeforeBilled ? 'Mark Paid Anyway' : 'Mark Paid'}
               </Button>
             )}

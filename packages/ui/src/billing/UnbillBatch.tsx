@@ -9,7 +9,7 @@ import { useSubmit } from '../catalog/useSubmit'
 export interface UnbillBatchProps {
   /** How many sessions the batch releases. */
   sessionCount: number
-  onConfirm: () => Promise<unknown>
+  onConfirm: () => Promise<void>
   onClose: () => void
 }
 
@@ -29,11 +29,7 @@ export function UnbillBatch({ sessionCount, onConfirm, onClose }: UnbillBatchPro
         )}
         <div className={formStyles.actions}>
           <Button onClick={onClose}>Cancel</Button>
-          <Button
-            variant="danger"
-            disabled={saving}
-            onClick={() => void run(() => onConfirm().then(() => {}))}
-          >
+          <Button variant="danger" disabled={saving} onClick={() => void run(onConfirm)}>
             Un-bill Batch
           </Button>
         </div>
