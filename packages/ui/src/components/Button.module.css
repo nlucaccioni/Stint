@@ -118,3 +118,12 @@
 .danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--color-danger) 10%, transparent);
 }
+
+.success {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.success:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-success) 10%, transparent);
+}

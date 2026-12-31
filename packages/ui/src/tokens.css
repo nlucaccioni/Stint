@@ -62,4 +62,6 @@
   /* Stronger wash: text at 10%. The Non-billable tag. */
   --color-wash-strong: rgb(237 237 237 / 0.1);
   --color-warning: #f6ad55;
+  /* Mark Paid. Not in the Figma file yet. */
+  --color-success: #66bb6a;
 }

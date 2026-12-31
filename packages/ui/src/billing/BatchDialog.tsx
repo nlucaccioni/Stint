@@ -342,7 +342,7 @@ export function BatchDialog(props: BatchDialogProps) {
             {isPaid ? (
               <Button onClick={() => setPaid(() => null)}>Mark Unpaid</Button>
             ) : (
-              <Button onClick={() => setPaid(() => day(paidOn))}>
+              <Button variant="success" onClick={() => setPaid(() => day(paidOn))}>
                 {paidBeforeBilled ? 'Mark Paid Anyway' : 'Mark Paid'}
               </Button>
             )}
