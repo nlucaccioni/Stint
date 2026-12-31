@@ -230,7 +230,7 @@ All editing is allowed on unbilled sessions:
 - Record a free-text `reference` for where it was invoiced, a billed date, and an optional note.
 - Each session records its effective rate (`billedRateCents`) and the batch records the rounding in effect, so later rate or setting changes never alter a sent invoice.
 - Forgotten sessions can be added to an unpaid batch. For a batch whose sessions are all from one project, only that project's sessions are offered.
-- Mark paid: set `paidAt` (date picker, defaults to today). Can be un-marked.
+- Mark paid: set `paidAt` (date picker, defaults to today). Choosing another date and saving also marks the batch paid; the save button then reads "Save as Paid". The date can be changed later, like the billed date. Can be un-marked.
 - Unlock one session (removes it from its batch, with confirmation). Un-bill a whole batch (releases all sessions) only when unpaid; mark it unpaid first.
 - Views: unbilled time per client (hours and amount), outstanding batches (billed, not paid, with days waiting), paid history. Each batch shows its projects under the client ("Website", "Website, App", or "3 Projects"), and the batch dialog lists what was billed per project and rate (time after rounding, amount), like the invoice's lines. Each line's amount is rounded to the cent and the total is their sum.
 - Non-billable time doesn't appear in billing views (it stays in the log and totals). Neither does time on fixed-fee projects, except finished months' retainer overage (see Overage in Billing): fees are invoiced outside Stint. Sessions already in a batch stay there if their project later becomes fixed-fee.

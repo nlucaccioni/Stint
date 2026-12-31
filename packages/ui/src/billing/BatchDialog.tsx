@@ -79,7 +79,10 @@ export function BatchDialog(props: BatchDialogProps) {
   const [note, setNote] = useState(batch.note)
   const savedBilledOn = toLocalParts(batch.billedAt, zone).date
   const [billedOn, setBilledOn] = useState(savedBilledOn)
-  const [paidOn, setPaidOn] = useState(today)
+  // Kept from when the dialog opened, so passing midnight doesn't look like a new date.
+  const [initialPaidOn] = useState(isPaid ? toLocalParts(batch.paidAt!, zone).date : today)
+  const [paidOn, setPaidOn] = useState(initialPaidOn)
+  const paidOnChanged = paidOn !== initialPaidOn
   const [unlocking, setUnlocking] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [unbilling, setUnbilling] = useState(false)
@@ -93,9 +96,8 @@ export function BatchDialog(props: BatchDialogProps) {
 
   // Paid before it was billed is almost always a typo, but can be real (a deposit
   // paid up front), so it's a warning the user can go past, not an error.
-  const paidDay = isPaid ? toLocalParts(batch.paidAt!, zone).date : paidOn
   const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
-  const paidBeforeBilled = isDate(paidDay) && isDate(billedOn) && paidDay < billedOn
+  const paidBeforeBilled = isDate(paidOn) && isDate(billedOn) && paidOn < billedOn
 
   /**
    * The details as typed. Billed On only if it changed: re-saving it would move
@@ -157,10 +159,22 @@ export function BatchDialog(props: BatchDialogProps) {
     })
   }
 
+  const marksPaid = !isPaid && paidOnChanged
+  const goingAhead = paidBeforeBilled && (isPaid || marksPaid)
+  const saveLabel = marksPaid
+    ? `Save as Paid${goingAhead ? ' Anyway' : ''}`
+    : goingAhead
+      ? 'Save Anyway'
+      : 'Save Details'
+
   function save(e: FormEvent) {
     e.preventDefault()
     void run(async () => {
-      await props.onUpdateBatch(batch.id, details())
+      await props.onUpdateBatch(batch.id, {
+        ...details(),
+        // Choosing a date on an unpaid batch marks it paid; the button says so.
+        ...(paidOnChanged ? { paidAt: day(paidOn) } : {}),
+      })
       props.onClose()
     })
   }
@@ -306,29 +320,29 @@ export function BatchDialog(props: BatchDialogProps) {
               />
             </Field>
 
-            {!isPaid && (
-              <div className={styles.paidRow}>
-                <Field label="Paid On">
-                  <DateInput value={paidOn} onChange={setPaidOn} />
-                </Field>
-                {/* Same height as the date box, so the buttons sit centered on it. */}
-                {!adding && (
-                  <div className={styles.paidActions}>
-                    <Button onClick={() => setAdding(true)}>Add Sessions</Button>
-                  </div>
-                )}
+            <div className={styles.paidRow}>
+              <Field label="Paid On">
+                <DateInput value={paidOn} onChange={setPaidOn} />
+              </Field>
+              {/* Same height as the date box, so the buttons sit centered on it. */}
+              {!isPaid && !adding && (
+                <div className={styles.paidActions}>
+                  <Button onClick={() => setAdding(true)}>Add Sessions</Button>
+                </div>
+              )}
+              {!isPaid && (
                 <div className={`${styles.paidActions} ${styles.unbill}`}>
                   <Button size="sm" variant="danger" onClick={() => setUnbilling(true)}>
                     Un-bill Batch…
                   </Button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {paidBeforeBilled && (
               <p className={styles.datesWarning} role="status">
-                {isPaid ? 'Paid' : 'Paid On'} ({formatDay(day(paidDay), zone)}) is before Billed On
-                ({formatDay(day(billedOn), zone)}). Check the dates, or go ahead if that’s right.
+                Paid On ({formatDay(day(paidOn), zone)}) is before Billed On (
+                {formatDay(day(billedOn), zone)}). Check the dates, or go ahead if that’s right.
               </p>
             )}
             {error && (
@@ -349,7 +363,7 @@ export function BatchDialog(props: BatchDialogProps) {
             <div className={formStyles.actions}>
               <Button onClick={props.onClose}>Close</Button>
               <Button type="submit" variant="primary" disabled={saving}>
-                {paidBeforeBilled && isPaid ? 'Save Anyway' : 'Save Details'}
+                {saveLabel}
               </Button>
             </div>
           </div>
